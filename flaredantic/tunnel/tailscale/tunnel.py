@@ -254,8 +254,10 @@ class TailscaleTunnel(BaseTunnel):
 
     def _fetch_certificate(self, url: str) -> bool:
         """
-        Get the HTTPS certificate of the Funnel URL now, so the first visitor
-        doesn't have to wait for Let's Encrypt to issue it
+        Wait until the HTTPS certificate of the Funnel URL is ready, so the first
+        visitor doesn't have to. tailscaled 1.100+ starts issuing it as soon as
+        Funnel is on (this call then waits for that), older versions only do it
+        when the first visitor connects.
 
         Returns:
             True if it had to be issued, False if it was already cached

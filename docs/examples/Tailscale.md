@@ -207,7 +207,7 @@ The first time a machine uses Funnel, Tailscale has to publish a public DNS reco
   - macOS: `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`
   - Windows: `ipconfig /flushdns`
   - Chrome: open `chrome://net-internals/#dns` and click "Clear host cache"
-- The HTTPS certificate is fetched while the tunnel starts, so the first visitor doesn't have to wait for it to be issued.
+- Flaredantic waits for the HTTPS certificate before printing the URL, so the first visitor doesn't have to wait for it to be issued.
 - A `502 Bad Gateway` page means the URL works but nothing answers on `http://localhost:<port>`, so check that your app is running on that port.
 
 ### Unexpected Hostname
