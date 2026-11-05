@@ -8,6 +8,7 @@ import time
 from collections import deque
 from pathlib import Path
 from typing import Union, Optional, List
+from urllib.parse import urlparse
 from ...base.tunnel import BaseTunnel
 from ...core.exceptions import TailscaleTunnelError
 from ...core.logging_config import setup_logger, GREEN, RESET
@@ -23,6 +24,9 @@ SYSTEM_CLI_PATHS = {
 
 # Socket of the private tailscaled, relative to its directory
 SOCKET_NAME = "tailscaled.sock"
+
+# Seconds to wait for Let's Encrypt to issue the HTTPS certificate
+CERT_TIMEOUT = 120
 
 
 class TailscaleTunnel(BaseTunnel):
@@ -44,7 +48,7 @@ class TailscaleTunnel(BaseTunnel):
 
         self.tunnel_process: Optional[subprocess.Popen] = None
         self.daemon_process: Optional[subprocess.Popen] = None
-        self._login_process: Optional[subprocess.Popen] = None
+        self._cli_process: Optional[subprocess.Popen] = None  # tailscale up/cert while start() waits on it
         self._stop_event = threading.Event()
         self._enable_url: Optional[str] = None
         self._last_output: deque = deque(maxlen=5)
@@ -195,7 +199,7 @@ class TailscaleTunnel(BaseTunnel):
             login_args.append(f"--authkey={auth_key}")
 
         proc = self._popen(*login_args)
-        self._login_process = proc
+        self._cli_process = proc
         assert proc.stdout is not None
         output: deque = deque(maxlen=5)
         for raw_line in iter(proc.stdout.readline, ''):
@@ -239,7 +243,6 @@ class TailscaleTunnel(BaseTunnel):
                 available = True
             elif stripped.startswith("https://") and available:
                 self.tunnel_url = stripped.rstrip("/")
-                self.logger.info(f"Tunnel URL: {GREEN}{self.tunnel_url}{RESET}")
                 return
             elif stripped.startswith("https://"):
                 # Any URL before that is where Funnel has to be enabled for the tailnet
@@ -248,6 +251,46 @@ class TailscaleTunnel(BaseTunnel):
                 self.notify(NotifyEvent.INFO, f"Enable Tailscale Funnel: {stripped}", {"url": stripped})
             else:
                 self._last_output.append(stripped)
+
+    def _fetch_certificate(self, url: str) -> bool:
+        """
+        Get the HTTPS certificate of the Funnel URL now, so the first visitor
+        doesn't have to wait for Let's Encrypt to issue it
+
+        Returns:
+            True if it had to be issued, False if it was already cached
+        """
+        host = urlparse(url).hostname or ""
+        cmd = self._cmd("cert", "--cert-file=-", "--key-file=-", host)
+        self.logger.debug(f"Running: {' '.join(cmd)}")
+        process = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            # Certificate and key are thrown away, tailscaled keeps its own copy
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+            cwd=self._cwd
+        )
+        self._cli_process = process
+        issued = False
+        try:
+            # A cached certificate comes back right away
+            _, stderr = process.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            issued = True
+            self.logger.info("Getting the HTTPS certificate, this takes a moment the first time...")
+            self.notify(NotifyEvent.INFO, "Getting the HTTPS certificate...")
+            try:
+                _, stderr = process.communicate(timeout=CERT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                stderr = "timed out"
+        if process.returncode and not self._stop_event.is_set():
+            self.logger.warning(f"Could not get the HTTPS certificate yet, the first request will be slow: {stderr.strip()}")
+        return issued
 
     @staticmethod
     def _terminate(process: subprocess.Popen) -> None:
@@ -307,7 +350,8 @@ class TailscaleTunnel(BaseTunnel):
             while url_thread.is_alive() and self._enable_url and not self._stop_event.is_set():
                 url_thread.join(timeout=1)
 
-            if not self.tunnel_url:
+            url = self.tunnel_url
+            if not url:
                 if url_thread.is_alive():
                     reason = "Timeout waiting for Tailscale Funnel URL"
                 elif self._enable_url:
@@ -316,8 +360,20 @@ class TailscaleTunnel(BaseTunnel):
                     reason = " ".join(self._last_output) or "tailscale funnel exited unexpectedly"
                 raise TailscaleTunnelError(reason)
 
-            self.notify(NotifyEvent.TUNNEL_URL, self.tunnel_url, {"url": self.tunnel_url})
-            return self.tunnel_url
+            first_time = self._fetch_certificate(url)
+            if self._stop_event.is_set():
+                raise TailscaleTunnelError("Stopped before the tunnel was ready")
+
+            self.logger.info(f"Tunnel URL: {GREEN}{url}{RESET}")
+            if first_time:
+                # Public DNS for a new Funnel name takes a while to appear, and a lookup
+                # made before that is cached as "not found" for up to 5 minutes
+                message = ("The URL can take up to 10 minutes to work the first time, while Tailscale "
+                           "publishes its DNS record. Opening it before then can keep it failing a few minutes longer.")
+                self.logger.info(message)
+                self.notify(NotifyEvent.INFO, message)
+            self.notify(NotifyEvent.TUNNEL_URL, url, {"url": url})
+            return url
         except Exception as e:
             self.logger.error(f"Failed to start Tailscale Funnel: {str(e)}")
             self.notify(NotifyEvent.ERROR, f"Failed to start Tailscale Funnel: {str(e)}")
@@ -335,9 +391,9 @@ class TailscaleTunnel(BaseTunnel):
         self._stop_event.set()
         # Take each process before stopping it: stop() may also be running in
         # another thread while start() cleans up after a failure
-        login_process, self._login_process = self._login_process, None
-        if login_process:
-            self._terminate(login_process)
+        cli_process, self._cli_process = self._cli_process, None
+        if cli_process:
+            self._terminate(cli_process)
         tunnel_process, self.tunnel_process = self.tunnel_process, None
         if tunnel_process:
             self.logger.info("Stopping Tailscale Funnel...")

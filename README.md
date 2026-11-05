@@ -277,6 +277,7 @@ if __name__ == '__main__':
   - **Linux**: No additional requirements (binaries auto-downloaded, no root needed)
   - **macOS / Windows**: Requires the [Tailscale app](https://tailscale.com/download)
   - **Note**: The first run asks you to log in and, if needed, to enable Funnel for your tailnet.
+  - **Note**: The first time, the URL can take up to 10 minutes to start working while Tailscale publishes its DNS record. See [Tailscale Examples](docs/examples/Tailscale.md#url-not-reachable-right-away).
 
 > **❗️Note:** Serveo servers might occasionally be unavailable as they are a free service. Flaredantic automatically detects when Serveo is down and provides a clear error message. Consider using Cloudflare tunnels if you need guaranteed availability.
 

@@ -200,8 +200,15 @@ Funnel needs MagicDNS and HTTPS certificates, which you can turn on in the [DNS 
 ```
 
 ### URL Not Reachable Right Away
-- After Funnel is enabled for the first time, it can take a few minutes until the public DNS name resolves.
-- The first request can be slow while the HTTPS certificate is issued.
+The first time a machine uses Funnel, Tailscale has to publish a public DNS record for its URL, which can take up to 10 minutes. Flaredantic prints a note when this applies.
+
+- Give it a few minutes before opening the URL. If you open it too early, your computer and DNS resolver remember that the name doesn't exist for up to 5 minutes, so it keeps failing even after the record is live. Flushing the DNS cache clears that sooner:
+  - Linux (systemd-resolved): `sudo resolvectl flush-caches`
+  - macOS: `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`
+  - Windows: `ipconfig /flushdns`
+  - Chrome: open `chrome://net-internals/#dns` and click "Clear host cache"
+- The HTTPS certificate is fetched while the tunnel starts, so the first visitor doesn't have to wait for it to be issued.
+- A `502 Bad Gateway` page means the URL works but nothing answers on `http://localhost:<port>`, so check that your app is running on that port.
 
 ### Unexpected Hostname
 If the URL ends up as `flaredantic-1.<tailnet>.ts.net`, another machine already uses the name. Remove the old machine from the [machines page](https://login.tailscale.com/admin/machines) or choose another `hostname`.
