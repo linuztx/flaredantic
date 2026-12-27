@@ -273,7 +273,9 @@ def test_no_such_tunnel(command):
 def test_logs(programs):
     programs.install("cloudflared", CLOUDFLARED)
     background.start(8080)
-    assert len(flare("logs", 8080, "-n", 2).stdout.splitlines()) == 2
+    lines = flare("logs", 8080, "-n", 2).stdout.splitlines()
+    assert len(lines) == 2
+    assert flare_json("logs", 8080, "-n", 2) == {"name": "cloudflare-8080", "lines": lines}
 
 
 def test_providers():

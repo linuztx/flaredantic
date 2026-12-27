@@ -299,7 +299,12 @@ def _status(args: argparse.Namespace) -> int:
 
 
 def _logs(args: argparse.Namespace) -> int:
-    print("\n".join(background.read_log(_find(args.target)[-1], args.lines)))
+    tunnel = _find(args.target)[-1]
+    lines = background.read_log(tunnel, args.lines)
+    if args.json:
+        _print_json({"name": tunnel.name, "lines": lines})
+    else:
+        print("\n".join(lines))
     return EXIT_OK
 
 
@@ -392,6 +397,7 @@ def _create_parser() -> argparse.ArgumentParser:
     logs = add_command("logs", _logs, "show the log of a tunnel")
     logs.add_argument("target", metavar="TARGET", help="name, port or URL of the tunnel")
     logs.add_argument("-n", "--lines", type=int, default=50, help="how many of the last lines (default: 50)")
+    add_json(logs)
 
     add_json(add_command("providers", _providers, "show the tunnel providers, best first"))
     return parser
