@@ -152,7 +152,9 @@ def test_start_without_a_server(programs):
     assert f"Warning: {warning}\n" in result.stderr
     assert flare_json("start", port)["warnings"] == [warning]
     assert f"warning:    {warning}\n" in flare("status", port).stdout
-    assert flare_json("status", port)["tunnels"][0]["warnings"] == [warning]
+    assert flare("list").stderr == f"Warning: {warning}\n"
+    for command in (["status", port], ["list"]):
+        assert flare_json(*command)["tunnels"][0]["warnings"] == [warning]
 
 
 def test_start_tcp_leaves_the_server_alone(programs):

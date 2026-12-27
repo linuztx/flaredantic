@@ -168,13 +168,12 @@ def _start(args: argparse.Namespace) -> int:
 
     if args.ttl and args.ttl != tunnel.ttl:
         tunnel.warnings.append("The tunnel was running already, --ttl only has an effect on a new one")
-    tunnel.warnings += _check_local_server(tunnel.port, tunnel.protocol)
+    _check_local_servers([tunnel])
     if args.json:
         _print_json(dict(_to_dict(tunnel), reused=tunnel.reused))
         return EXIT_OK
     print(tunnel.url, flush=True)
-    for warning in tunnel.warnings:
-        print(f"Warning: {warning}", file=sys.stderr)
+    _print_warnings(tunnel)
     state = "Already running" if tunnel.reused else "Running"
     end = f", ends in {_time_until(tunnel.expires_at)}" if tunnel.expires_at else ""
     print(f"{state} in the background{end}. To stop it: flare stop {tunnel.name}", file=sys.stderr)
@@ -260,6 +259,7 @@ def _stop(args: argparse.Namespace) -> int:
 
 def _list(args: argparse.Namespace) -> int:
     tunnels = background.list_tunnels()
+    _check_local_servers(tunnels)
     if args.json:
         _print_json({"tunnels": [_to_dict(tunnel) for tunnel in tunnels]})
     elif tunnels:
@@ -269,6 +269,8 @@ def _list(args: argparse.Namespace) -> int:
                 _time_until(tunnel.expires_at) if tunnel.expires_at else "-"
             ] for tunnel in tunnels
         ])
+        for tunnel in tunnels:
+            _print_warnings(tunnel)
     else:
         print("No tunnels are running", file=sys.stderr)
     return EXIT_OK
@@ -276,9 +278,7 @@ def _list(args: argparse.Namespace) -> int:
 
 def _status(args: argparse.Namespace) -> int:
     tunnels = _find(args.target)
-    for tunnel in tunnels:
-        if tunnel.status == store.RUNNING:
-            tunnel.warnings += _check_local_server(tunnel.port, tunnel.protocol)
+    _check_local_servers(tunnels)
     if args.json:
         _print_json({"tunnels": [_to_dict(tunnel) for tunnel in tunnels]})
     else:
@@ -543,17 +543,25 @@ def _next_steps(tunnel: BackgroundTunnel) -> str:
     return f"{suggestion}To see the log: flare logs {tunnel.name}"
 
 
-def _check_local_server(port: int, protocol: str) -> List[str]:
+def _check_local_servers(tunnels: List[BackgroundTunnel]) -> None:
     """
-    Get a warning if visitors won't get an answer. Only for web servers: something else
-    may take the check for the one connection it waits for.
+    Add a warning to the running tunnels whose visitors won't get an answer. Only for web
+    servers: something else may take the check for the one connection it waits for.
     """
-    if protocol in ("http", "https"):
-        try:
-            socket.create_connection(("localhost", port), timeout=0.5).close()
-        except OSError:
-            return [f"Nothing is listening on port {port}, visitors get an error until something is"]
-    return []
+    for tunnel in tunnels:
+        if tunnel.status == store.RUNNING and tunnel.protocol in ("http", "https"):
+            try:
+                socket.create_connection(("localhost", tunnel.port), timeout=0.5).close()
+            except OSError:
+                tunnel.warnings.append(
+                    f"Nothing is listening on port {tunnel.port}, visitors get an error until something is"
+                )
+
+
+def _print_warnings(tunnel: BackgroundTunnel) -> None:
+    sys.stdout.flush()
+    for warning in tunnel.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
 
 
 def _time_until(timestamp: str) -> str:

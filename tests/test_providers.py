@@ -299,7 +299,7 @@ def test_pinggy(programs, home, capfd, options, destination, line, url):
     install_ssh(programs, *lines)
     with PinggyTunnel({"port": 8080, "verbose": True, **options}) as tunnel:
         assert tunnel.tunnel_url == url
-        assert "in 60 minutes" in tunnel.warnings[0]
+        assert "after 60 minutes" in tunnel.warnings[0]
     assert ssh_args(programs) == (destination, "443", "0:localhost:8080")
     args = programs.calls("ssh")[0]["args"]
     assert args[args.index("-i") + 1] == str(home / "ssh" / "id_ed25519")

@@ -39,7 +39,7 @@ class PinggyTunnel(SSHTunnel):
         limit = TIME_LIMIT.search(line)
         if limit:
             self.time_limit = int(limit.group(1)) * 60
-            self._warn(f"Pinggy will close this tunnel in {limit.group(1)} minutes, those of a Pro account stay open")
+            self._warn(f"Without a Pro account, Pinggy closes tunnels after {limit.group(1)} minutes")
         match = ADDRESS.search(line)
         if not match:
             return None
