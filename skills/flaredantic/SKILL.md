@@ -37,17 +37,21 @@ something, e.g. a database, an admin page or a debugger, say so and let the user
    flare start 8080 --ttl 2h
    ```
 
-   This goes to the background by itself, without `&` or `nohup`, and returns as soon as the URL
-   works. It takes some seconds, or longer the first time because of a download. stdout is the
-   URL and nothing else. stderr says in how much time the tunnel ends, and has warnings if there
-   are any.
+   This is right for most web servers. If the server streams events (SSE), as many MCP servers and
+   chats do, the [provider](#providers) has to be another one. For anything but a web server, see
+   [below](#what-the-local-port-speaks).
+
+   The command goes to the background by itself, without `&` or `nohup`, and returns as soon as
+   the URL works. It takes some seconds, or longer the first time because of a download. stdout is
+   the URL and nothing else. stderr says in how much time the tunnel ends, and has warnings if
+   there are any.
 
 3. Check the URL like the local server. If this machine can't open public URLs, tell the user that
    you couldn't check it.
 
 4. Give the user the URL. Say when it ends, and that this computer has to stay on until then.
 
-5. When it is no longer needed, close it:
+5. When it is no longer needed, close it. If you have started the server for this, stop that too:
 
    ```bash
    flare stop 8080
@@ -81,10 +85,13 @@ valid then.
 | Any other TCP service, e.g. SSH or a database | `flare start 5432 --protocol tcp` | `host:port` |
 | Server that has to receive the encrypted traffic itself | `flare start 8443 --protocol tls` | `host:port` |
 
+With `tcp`, the service is public just as it is: the tunnel adds neither a login nor encryption for
+those who connect.
+
 ## Other commands
 
 - `flare list` shows the running tunnels
-- `flare status 8080` shows how one is doing, why it has ended, or that the local server is gone
+- `flare status 8080` shows how one is doing, why it has ended, or that the local web server is gone
 - `flare logs 8080` shows its log
 - `flare stop --all` stops all of them, also those that the user or others have opened
 
@@ -114,22 +121,24 @@ The default is right in most cases. Choose another one with `--provider`:
 
 | Provider | Protocols | Good to know |
 |---|---|---|
-| `cloudflare` | http, https | Default for these. No time limit. No event streams (SSE) |
+| `cloudflare` | http, https | Default for these. No time limit. Holds back event streams (SSE) |
 | `pinggy` | http, https, tcp, tls | Default for tcp and tls. Ends after 60 minutes. Browsers show a warning page first |
-| `localhost.run` | http | The URL changes from time to time |
+| `localhost.run` | http | The URL changes from time to time, `flare list` has the current one |
 | `serveo` | http, tcp | Ends after 10 minutes. Browsers show a warning page first. tcp needs an account there |
 | `microsoft` | http, https | Needs a GitHub account. Browsers show a warning page on the first visit |
 | `tailscale` | http, https | Needs a Tailscale account. The first time, the URL can take 10 minutes to work |
 | `bore` | tcp | For a bore server of the user: `flare start 5432 --provider bore -o server=HOST` |
 
+Event streams get through `pinggy`, best for up to an hour, and `localhost.run`, for longer.
+
 ## Problems
 
-- **502 or 530**: nothing answers on the local port. Check the server, not the tunnel.
+- **Visitors get errors, e.g. 502 or 530**: `flare status 8080` tells what is gone. If it is the local
+  server, look at its log and restart only that, the tunnel keeps its URL. If it is the tunnel,
+  start it again.
 - **"Blocked request", "Invalid Host header" or 400 from the app**: it only accepts host names it
   knows. Allow the one of the tunnel: `server.allowedHosts` in Vite, `allowedDevOrigins` in Next.js,
   `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` in Django, `config.hosts` in Rails.
-- **Streamed answers don't arrive**, e.g. from an MCP server or a chat: Cloudflare holds back event
-  streams. Use `--provider localhost.run` or `--provider pinggy`.
 - **The name of the URL can't be resolved**: wait a minute before trying again. Every try before
   the name exists makes it take longer.
 - **No connection to the provider**: a firewall or sandbox may block it. cloudflare needs port 7844,
