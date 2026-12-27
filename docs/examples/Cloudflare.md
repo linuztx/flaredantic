@@ -2,6 +2,10 @@
 
 This document provides various examples of how to use Flaredantic with Cloudflare tunnels in different scenarios.
 
+## Limits
+
+These are [quick tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), which need no account and have no time limit. They are meant for testing and development: up to 200 requests at once, no event streams (Server-Sent Events), and a new URL each time.
+
 ## Basic Examples
 
 ### Simple HTTP Server
@@ -38,6 +42,12 @@ with FlareTunnel(config) as tunnel:
         django_process.wait()
     finally:
         django_process.terminate()
+```
+
+Django only answers to host names it knows, so add the ones of the tunnels to `settings.py`:
+```python
+ALLOWED_HOSTS = ["localhost", ".trycloudflare.com"]
+CSRF_TRUSTED_ORIGINS = ["https://*.trycloudflare.com"]
 ```
 
 ## Advanced Examples
@@ -191,6 +201,15 @@ print(f'Tunnel URL: {tunnel.tunnel_url}')
 ```
 
 ## Common Issues and Solutions
+
+### Blocked Host
+Some development servers refuse requests for host names they don't know, with a message like "Blocked request", "Invalid Host header" or "DisallowedHost". Allow the one of the tunnel, e.g. with `server.allowedHosts` in Vite, `allowedDevOrigins` in Next.js, `config.hosts` in Rails, or the settings for Django above.
+
+### Could Not Connect to Cloudflare
+cloudflared needs outgoing connections to port 7844, UDP or TCP. If your network blocks them, use a provider that needs another port, e.g. [Pinggy](Pinggy.md) (443).
+
+### Too Many Requests
+Cloudflare limits how often tunnels can be created. Wait a few minutes, or use another provider.
 
 ### Port Already in Use
 If you get a "Port already in use" error:

@@ -70,7 +70,7 @@ with TailscaleTunnel(config) as tunnel:
 
 If `auth_key` is not set, the `TS_AUTHKEY` environment variable is used, which also works from the CLI:
 ```bash
-TS_AUTHKEY=tskey-auth-... flare --port 8080 --tunnel tailscale
+TS_AUTHKEY=tskey-auth-... flare start 8080 --provider tailscale
 ```
 
 The key is only needed for the first login, later runs reuse the saved login. For short-lived environments, a reusable ephemeral key keeps your machine list clean, since ephemeral machines are removed after they go offline.
@@ -187,7 +187,7 @@ def create_tunnel_with_retry(port: int, max_retries: int = 3):
 ## Common Issues and Solutions
 
 ### Funnel Is Not Enabled
-On first use you may see `Funnel is not enabled for your tailnet. Open: https://login.tailscale.com/f/funnel?node=...`. Open the link and enable Funnel, Flaredantic then carries on (run it again if it already stopped).
+On first use you may see `Enable Tailscale Funnel: https://login.tailscale.com/f/funnel?node=...`. Open the link and enable Funnel, Flaredantic then carries on (run it again if it already stopped).
 
 Funnel needs MagicDNS and HTTPS certificates, which you can turn on in the [DNS settings](https://login.tailscale.com/admin/dns), and the `funnel` attribute in your tailnet policy file:
 ```json

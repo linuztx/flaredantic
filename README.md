@@ -9,37 +9,34 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Monthly Downloads](https://pepy.tech/badge/flaredantic/month)](https://pepy.tech/project/flaredantic)
 
-Flaredantic is a Python library that simplifies the process of creating tunnels to expose your local services to the internet. It supports Cloudflare, Serveo, Microsoft Dev Tunnel, and Tailscale Funnel services, making it a user-friendly alternative to ngrok, localtunnel, and similar tools.
+Flaredantic gives a port of your computer a public URL: from the command line, from Python, or from an AI agent. It takes care of the tunnel programs of Cloudflare, Pinggy, bore, localhost.run, Serveo, Microsoft Dev Tunnels and Tailscale Funnel, making it a user-friendly alternative to ngrok, localtunnel, and similar tools.
 
 </div>
 
 ## 🌟 Features
 
-- 🔌 Zero-configuration tunnels
+- 🔌 Zero-configuration tunnels, no account needed
 - 🔒 Secure HTTPS endpoints
-- 🚀 Easy-to-use Python API
-- 💻 Command-line interface (CLI)
+- 🌐 HTTP, HTTPS, TCP and TLS
+- 🔄 Multiple tunnel providers (Cloudflare, Pinggy, bore, localhost.run, Serveo, Microsoft Dev Tunnels, Tailscale Funnel)
+- 💻 Command-line interface (CLI) with tunnels in the background
+- 🤖 [Agent Skill](#-ai-agents), JSON output and clear exit codes for AI agents and scripts
+- 🚀 Easy-to-use Python API, with context managers and async support
 - 📦 Automatic binary management
-- 🔄 Multiple tunnel providers (Cloudflare, Serveo, Microsoft Dev Tunnels, Tailscale Funnel)
-- 🌐 TCP forwarding support (Serveo)
 - 🎯 Cross-platform support (Windows, macOS, Linux)
 - 📱 Android support via Termux
-- 🔄 Context manager support
-- 📊 Download progress tracking
+- 📊 Notifications for frontends, e.g. about the download progress
 - 📝 Detailed logging with verbose mode
 
 ## 🎯 Why Flaredantic?
 
 While tools like ngrok are great, Flaredantic offers several advantages:
-- Free and unlimited tunnels
-- Multiple tunnel providers to choose from
-- Better stability and performance
-- TCP forwarding with Serveo
-- No rate limiting
+- Free tunnels, most of them without an account
+- One command and one API for all providers. If one of them is down, use another
+- Links that work when you get them, or a warning if that takes a moment longer
+- Tunnels that end with your program, after a time you set, or with `flare stop`
 
-Flaredantic makes it dead simple to use tunnels in your Python projects!
-
-> ⚠️ **Warning:** Exposing local services to the internet can be a security risk. Never expose sensitive or unprotected endpoints. Use at your own risk.
+> ⚠️ **Warning:** Exposing local services to the internet can be a security risk. Anyone who has the URL can use them. Never expose sensitive or unprotected endpoints. Use at your own risk.
 
 ## 🚀 Installation
 
@@ -51,44 +48,129 @@ After installation, you can use either the CLI command `flare` or the Python API
 
 ## 📖 Quick Start
 
-### Command Line Usage
+```bash
+# Give a local web server a public URL
+flare start 8080
 
-The simplest way to create a tunnel is using the CLI:
+# See what is running
+flare list
+
+# Stop it
+flare stop 8080
+```
+
+`flare start` prints the URL as soon as it works. The tunnel stays open in the background, also after you close the terminal, until you stop it or its `--ttl` is over. If there is one for the port already, you get its URL right away.
+
+### Commands
+
+| Command | Description |
+|---------|-------------|
+| `flare start PORT` | Start a tunnel and print its URL, or print the URL of the one that is running |
+| `flare stop TARGET...` | Stop tunnels, given by name, URL or port (all tunnels to it). `flare stop --all` stops all of them |
+| `flare list` | Show the running tunnels |
+| `flare status TARGET` | Show how a tunnel is doing, why it has ended, or that the local server is gone |
+| `flare logs TARGET` | Show the log of a tunnel |
+| `flare providers` | Show the providers and what they can do |
+
+Options of `flare start`:
+
+| Option | Description |
+|--------|-------------|
+| `--protocol` | What the local port speaks: `http` (default), `https`, `tcp` or `tls`, see below |
+| `--provider` | One of the [providers](#-providers) (default: the best one for the protocol) |
+| `--ttl` | Stop the tunnel after this time, e.g. `90s`, `15m`, `2h` or `1d` |
+| `--name` | Name for the tunnel, to use with the other commands (default: `PROVIDER-PORT`) |
+| `-o KEY=VALUE` | An [option of the provider](#all-providers), e.g. `-o hostname=my-app` |
+| `-f`, `--foreground` | Run until Ctrl+C instead, e.g. in a container |
+| `-t`, `--timeout` | How many seconds starting may take, without downloads (default: 30) |
+| `-v`, `--verbose` | Show detailed progress |
+| `--json` | Print a JSON object, also for errors |
+
+### Protocols
+
+| Protocol | Local service | Public address |
+|----------|---------------|----------------|
+| `http` | A web server | `https://...` |
+| `https` | A web server that uses HTTPS itself. Its certificate can be self-signed | `https://...` |
+| `tcp` | Any other TCP service, e.g. SSH, a database or a game server | `host:port` |
+| `tls` | A server with its own certificate. The traffic is only decrypted there | `host:port` |
+
+```bash
+flare start 8443 --protocol https
+flare start 5432 --protocol tcp --ttl 30m
+```
+
+### Without a command
+
+This runs a tunnel until Ctrl+C:
 
 ```bash
 # Basic usage with Cloudflare (default) - expose port 8080 with verbose output
 flare --port 8080 -v
 
-# Use Serveo tunnel instead
+# Use another provider
 flare --port 8080 --tunnel serveo
 
-# Use Microsoft Dev Tunnels
-flare --port 8080 --tunnel microsoft
-
-# Use Tailscale Funnel
-flare --port 8080 --tunnel tailscale
-
-# TCP forwarding with Serveo
+# TCP forwarding with Serveo, which needs an account there
 flare --port 5432 --tcp
 ```
 
-CLI Options:
 ```
 -p, --port     Local port to expose (required)
 -t, --timeout  Tunnel start timeout in seconds (default: 30)
 -v, --verbose  Show detailed progress output
---tunnel       Tunnel provider to use [cloudflare, serveo, microsoft, tailscale] (default: cloudflare)
+--tunnel       Tunnel provider to use, see flare providers (default: cloudflare)
 --tcp          Use Serveo with TCP forwarding (overrides --tunnel)
 ```
 
-### Python API Usage
+### Scripts
 
-#### Basic Usage with Cloudflare
+The result goes to stdout, everything else to stderr, so this works:
+
+```bash
+url=$(flare start 8080 --ttl 1h)
+```
+
+With `--json` every command prints a single JSON object. For `flare start` it looks like this:
+
+```json
+{"name": "cloudflare-8080", "status": "running", "url": "https://example.trycloudflare.com", "port": 8080, "protocol": "http", "provider": "cloudflare", "started_at": "2026-12-27T02:06:25Z", "expires_at": null, "warnings": [], "action": null, "error": null, "reused": false}
+```
+
+If something goes wrong, there is an `error` with a `code`, a `message` and maybe a `hint` in it.
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | Done |
+| 1 | Failed |
+| 2 | Wrong usage |
+| 3 | There is no such tunnel |
+| 4 | Someone has to open a link first, e.g. to log in. It is in the output. After that, the same command prints the URL |
+
+## 🤖 AI Agents
+
+[`skills/flaredantic`](skills/flaredantic/SKILL.md) is an [Agent Skill](https://agentskills.io). It teaches an AI agent when and how to open a tunnel, what to do about problems, and to close it again. This installs it for Claude Code:
+
+```bash
+pip install -U flaredantic
+mkdir -p ~/.claude/skills/flaredantic
+curl -fsSL https://raw.githubusercontent.com/linuztx/flaredantic/main/skills/flaredantic/SKILL.md -o ~/.claude/skills/flaredantic/SKILL.md
+```
+
+Then ask for what you need, for example "Let me open this app on my phone". Other agents that support skills can use the same file, only the directory is another one.
+
+The CLI is made for this as well:
+- It returns as soon as the URL works, and never waits for input
+- Starting the same tunnel twice returns the one that is running, so there are no leftovers
+- If you have to log in, the agent gets the link to show you (exit code 4), and the URL when it asks again
+- Errors say what to try next
+
+## 🐍 Python API
 
 ```python
 from flaredantic import FlareTunnel, FlareConfig
 
-# Create a tunnel for your local server running on port 8000
+# Create a tunnel for your local server running on port 8080
 config = FlareConfig(port=8080)
 with FlareTunnel(config) as tunnel:
     print(f"Your service is available at: {tunnel.tunnel_url}")
@@ -96,113 +178,34 @@ with FlareTunnel(config) as tunnel:
     input("Press Enter to stop the tunnel...")
 ```
 
-#### Basic Usage with Serveo
+All providers work the same way:
+
+| Provider | Classes | Examples |
+|----------|---------|----------|
+| Cloudflare | `FlareTunnel`, `FlareConfig` | [Cloudflare](docs/examples/Cloudflare.md) |
+| Pinggy | `PinggyTunnel`, `PinggyConfig` | [Pinggy](docs/examples/Pinggy.md) |
+| bore | `BoreTunnel`, `BoreConfig` | [bore](docs/examples/Bore.md) |
+| localhost.run | `LocalhostRunTunnel`, `LocalhostRunConfig` | [localhost.run](docs/examples/LocalhostRun.md) |
+| Serveo | `ServeoTunnel`, `ServeoConfig` | [Serveo](docs/examples/Serveo.md) |
+| Microsoft Dev Tunnels | `MicrosoftTunnel`, `MicrosoftConfig` | [Microsoft](docs/examples/Microsoft.md) |
+| Tailscale Funnel | `TailscaleTunnel`, `TailscaleConfig` | [Tailscale](docs/examples/Tailscale.md) |
+
+### TCP Forwarding
 
 ```python
-from flaredantic import ServeoTunnel, ServeoConfig
+from flaredantic import PinggyTunnel, PinggyConfig
 
-# Create a tunnel using Serveo
-config = ServeoConfig(port=8080)
-with ServeoTunnel(config) as tunnel:
-    print(f"Your service is available at: {tunnel.tunnel_url}")
-    # Your application code here
-    input("Press Enter to stop the tunnel...")
-```
-
-#### Basic Usage with Microsoft Dev Tunnels
-
-```python
-from flaredantic import MicrosoftTunnel, MicrosoftConfig
-
-# Create a tunnel using Microsoft Dev Tunnels
-config = MicrosoftConfig(port=8080)
-with MicrosoftTunnel(config) as tunnel:
-    print(f"Your service is available at: {tunnel.tunnel_url}")
-    # Your application code here
-    input("Press Enter to stop the tunnel...")
-```
-
-#### Basic Usage with Tailscale Funnel
-
-```python
-from flaredantic import TailscaleTunnel, TailscaleConfig
-
-# Create a tunnel using Tailscale Funnel
-config = TailscaleConfig(port=8080)
-with TailscaleTunnel(config) as tunnel:
-    print(f"Your service is available at: {tunnel.tunnel_url}")
-    # Your application code here
-    input("Press Enter to stop the tunnel...")
-```
-
-#### TCP Forwarding with Serveo
-
-```python
-from flaredantic import ServeoTunnel, ServeoConfig
-
-# Create a TCP tunnel using Serveo
-config = ServeoConfig(port=5432, tcp=True)
-with ServeoTunnel(config) as tunnel:
-    print(f"TCP tunnel available at: {tunnel.tunnel_url}")
-    # Your application code here
-    input("Press Enter to stop the tunnel...")
-```
-
-### Custom Configuration
-
-```python
-from flaredantic import FlareTunnel, FlareConfig
-from flaredantic import ServeoTunnel, ServeoConfig
-from flaredantic import MicrosoftTunnel, MicrosoftConfig
-from flaredantic import TailscaleTunnel, TailscaleConfig
-from pathlib import Path
-
-# Configure Cloudflare tunnel with custom settings
-cloudflare_config = FlareConfig(
-    port=8080,
-    bin_dir=Path.home() / ".my-tunnels",
-    timeout=60,
-    verbose=True  # Enable detailed logging
-)
-
-# Configure Serveo tunnel with custom settings
-serveo_config = ServeoConfig(
-    port=8080,
-    ssh_dir=Path.home() / ".my-tunnels/ssh",  # Custom SSH directory
-    timeout=60,
-    verbose=True  # Enable detailed logging
-)
-
-# Configure Microsoft Dev Tunnels with custom settings
-microsoft_config = MicrosoftConfig(
-    port=8080,
-    bin_dir=Path.home() / ".my-tunnels",
-    timeout=60,
-    verbose=True,  # Enable detailed logging
-    tunnel_id="flaredantic",  # Custom tunnel ID
-    device_login=True  # Use device login flow
-)
-
-# Configure Tailscale Funnel with custom settings
-tailscale_config = TailscaleConfig(
-    port=8080,
-    bin_dir=Path.home() / ".my-tunnels",
-    timeout=60,
-    verbose=True,  # Enable detailed logging
-    hostname="my-app"  # URL becomes https://my-app.<your-tailnet>.ts.net
-)
-
-# Create and start tunnel (choose one)
-with MicrosoftTunnel(microsoft_config) as tunnel:
-    print(f"Access your service at: {tunnel.tunnel_url}")
+with PinggyTunnel(PinggyConfig(port=5432, protocol="tcp")) as tunnel:
+    host, port = tunnel.tunnel_url.split(":")
+    print(f"Connect to port {port} of {host}")
     input("Press Enter to stop the tunnel...")
 ```
 
 ### Flask Application
+
 ```python
 from flask import Flask
 from flaredantic import FlareTunnel, FlareConfig
-import threading
 
 app = Flask(__name__)
 
@@ -210,83 +213,144 @@ app = Flask(__name__)
 def hello():
     return 'Hello, World!'
 
-def run_tunnel():
-    config = FlareConfig(
-        port=5000,
-        verbose=True  # Enable logging for debugging
-    )
-    with FlareTunnel(config) as tunnel:
+if __name__ == '__main__':
+    with FlareTunnel(FlareConfig(port=5000)) as tunnel:
         print(f"Flask app available at: {tunnel.tunnel_url}")
         app.run(port=5000)
-
-if __name__ == '__main__':
-    threading.Thread(target=run_tunnel).start()
 ```
+
+### Async
+
+```python
+import asyncio
+from flaredantic import FlareTunnel, FlareConfig
+
+async def main():
+    async with FlareTunnel(FlareConfig(port=8080)) as tunnel:
+        print(tunnel.tunnel_url)
+        await asyncio.sleep(60)
+
+asyncio.run(main())
+```
+
+### Tunnels in the Background
+
+These are the ones of `flare start`. They stay open when your program ends:
+
+```python
+from flaredantic import background
+
+tunnel = background.start(8080, ttl=3600)
+print(tunnel.url)
+
+for tunnel in background.list_tunnels():
+    print(tunnel.name, tunnel.status, tunnel.url)
+
+background.stop(tunnel)
+```
+
+### Errors
+
+Everything that can go wrong with a tunnel is a `TunnelError`, a `DownloadError` or a `ConfigError`:
+
+```python
+from flaredantic import FlaredanticError, FlareTunnel
+
+try:
+    with FlareTunnel({"port": 8080}) as tunnel:
+        print(tunnel.tunnel_url)
+except FlaredanticError as e:
+    print(f"{e} ({e.code})")
+    if e.hint:
+        print(e.hint)
+```
+
+A tunnel can also end later, e.g. because of the provider's time limit. `tunnel.wait()` returns when that happens, and `tunnel.failure` tells why.
+
+### Frontends
+
+To show in a web UI what is going on, there are notifications and a `tunnel_manager`. See [examples/server.py](examples/server.py).
+
+## 🔄 Providers
+
+| Provider | Protocols | Account | Good to know |
+|----------|-----------|---------|--------------|
+| `cloudflare` | http, https | No | The default for http and https. No time limit, but no event streams (SSE) and [up to 200 requests at once](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) |
+| `pinggy` | http, https, tcp, tls | No | The default for tcp and tls. Closes tunnels after 60 minutes and shows a warning page in browsers, unless you have a Pro account |
+| `bore` | tcp | No | Unencrypted. For [a server of your own](docs/examples/Bore.md), or the public one at bore.pub |
+| `localhost.run` | http | No | The URL changes from time to time |
+| `serveo` | http, tcp | For tcp | Without an account it closes tunnels after 10 minutes and shows a warning page in browsers |
+| `microsoft` | http, https | GitHub | The URL stays the same. Browsers get a warning page on the first visit |
+| `tailscale` | http, https | Tailscale | The URL stays the same. The first time, it can take 10 minutes to work |
+
+These are free services, which can be down or change their limits at any time.
 
 ## ⚙️ Configuration Options
 
-### Cloudflare Tunnel Options
+In Python these are arguments of the config classes. For `flare start`, use `-o KEY=VALUE` if there is no option of its own.
+
+### All Providers
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | port | int | Required | Local port to expose |
-| bin_dir | Path | ~/.flaredantic | Directory for cloudflared binary |
+| protocol | str | "http" | What the local port speaks, see [Protocols](#protocols). bore: "tcp" |
+| bin_dir | Path | ~/.flaredantic | Directory for the program of the provider |
 | timeout | int | 30 | Tunnel start timeout in seconds |
 | verbose | bool | False | Show detailed progress and debug output |
 
-### Serveo Tunnel Options
+### Pinggy, localhost.run and Serveo
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| port | int | Required | Local port to expose |
 | ssh_dir | Path | ~/.flaredantic/ssh | Directory for SSH configuration |
-| timeout | int | 30 | Tunnel start timeout in seconds |
-| verbose | bool | False | Show detailed progress and debug output |
-| tcp | bool | False | Enable TCP forwarding instead of HTTP |
+| known_host_file | Path | known_hosts in ssh_dir | File with the keys of the servers |
+| token (only Pinggy) | str | None | Token of a Pro account (falls back to the `PINGGY_TOKEN` environment variable) |
+| tcp (only Serveo) | bool | False | The same as protocol="tcp" |
 
-### Microsoft Dev Tunnels Options
+### bore
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| port | int | Required | Local port to expose |
-| bin_dir | Path | ~/.flaredantic | Directory for devtunnel binary |
-| timeout | int | 30 | Tunnel start timeout in seconds |
-| verbose | bool | False | Show detailed progress and debug output |
+| server | str | "bore.pub" | The bore server |
+| remote_port | int | 0 | Public port, 0 lets the server pick one |
+| secret | str | None | Secret of the server, if it needs one |
+
+### Microsoft Dev Tunnels
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
 | tunnel_id | str | "flaredantic" | Custom tunnel ID |
 | device_login | bool | True | Use device login flow |
 
-### Tailscale Funnel Options
+### Tailscale Funnel
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| port | int | Required | Local port to expose |
-| bin_dir | Path | ~/.flaredantic | Directory for tailscale binaries and login state |
-| timeout | int | 30 | Tunnel start timeout in seconds |
-| verbose | bool | False | Show detailed progress and debug output |
 | hostname | str | "flaredantic" | Machine name in your tailnet, the URL is `https://<hostname>.<tailnet>.ts.net` |
 | auth_key | str | None | Auth key to log in without a browser (falls back to the `TS_AUTHKEY` environment variable) |
 | use_system | bool | False | Use the installed Tailscale instead of a private one (always the case on macOS and Windows) |
 
 ## 📦 Requirements
 
-- **Cloudflare tunnel**: No additional requirements (binary auto-downloaded)
-- **Serveo tunnel**: Requires SSH client to be installed
-- **Microsoft Dev Tunnels**: No additional requirements (binary auto-downloaded)
-  - **Note**: Currently only supports Linux and macOS.
+- **Python 3.9 or newer**
+- **Cloudflare, bore, Microsoft Dev Tunnels**: No additional requirements (binary auto-downloaded)
+- **Pinggy, localhost.run, Serveo**: Requires an SSH client (`ssh`), which is part of Windows, macOS and most Linux distributions
 - **Tailscale Funnel**: A free Tailscale account
   - **Linux**: No additional requirements (binaries auto-downloaded, no root needed)
   - **macOS / Windows**: Requires the [Tailscale app](https://tailscale.com/download)
   - **Note**: The first run asks you to log in and, if needed, to enable Funnel for your tailnet.
   - **Note**: The first time, the URL can take up to 10 minutes to start working while Tailscale publishes its DNS record. See [Tailscale Examples](docs/examples/Tailscale.md#url-not-reachable-right-away).
 
-> **❗️Note:** Serveo servers might occasionally be unavailable as they are a free service. Flaredantic automatically detects when Serveo is down and provides a clear error message. Consider using Cloudflare tunnels if you need guaranteed availability.
+Downloads, logins and what is known about background tunnels are kept in `~/.flaredantic`. Set the environment variable `FLAREDANTIC_HOME` to use another directory. Programs are only downloaded once: to update one, delete it there, e.g. `~/.flaredantic/cloudflared`.
 
-## 📚 More Examples
+## 🧪 Development
 
-For more detailed examples and use cases, check out our examples:
-- [Cloudflare Examples](docs/examples/Cloudflare.md) - HTTP Server, Django, FastAPI, Flask
-- [Serveo Examples](docs/examples/Serveo.md) - HTTP, TCP, SSH forwarding, database access
-- [Microsoft Examples](docs/examples/Microsoft.md) - HTTP Server, Custom Tunnel ID, Device Login
-- [Tailscale Examples](docs/examples/Tailscale.md) - HTTP Server, Auth Keys, System Install, Notifications
+```bash
+pip install -e . --group test
+pytest
+```
+
+These tests don't need the internet. `FLAREDANTIC_LIVE=1 pytest -s tests/test_live.py` opens real tunnels with every provider, to see whether they still work the way Flaredantic expects.
 
 ---

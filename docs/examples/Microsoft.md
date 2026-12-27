@@ -1,6 +1,6 @@
 # Flaredantic Microsoft Dev Tunnels Examples 📚
 
-This document provides various examples of how to use Flaredantic with Microsoft Dev Tunnelss in different scenarios.
+This document provides various examples of how to use Flaredantic with Microsoft Dev Tunnels in different scenarios.
 
 ## Basic Examples
 
@@ -48,7 +48,7 @@ with MicrosoftTunnel(config) as tunnel:
 ### Changing Accounts / Logging Out
 If you need to switch accounts or force a re-login, you can manually use the binary that `flaredantic` manages.
 
-The binary is located in `~/.flaredantic/microsoft` (or your custom `bin_dir`).
+The binary is located in `~/.flaredantic` (or your custom `bin_dir`).
 
 **To logout:**
 ```bash
@@ -70,17 +70,16 @@ cd ~/.flaredantic/
 ## Advanced Examples
 
 ### Device Login Flow
-Microsoft Dev Tunnelss support device login authentication (enabled by default):
+Microsoft Dev Tunnels support device login authentication (enabled by default):
 ```python
 from flaredantic import MicrosoftTunnel, MicrosoftConfig
 
 config = MicrosoftConfig(
     port=8080,
-    device_login=True,  # Enable device login flow
-    verbose=True       # Show login code and instructions
+    device_login=True  # Enable device login flow
 )
 
-# First run will prompt: "Browse to https://github.com/login/device and enter code: XXXX"
+# First run will prompt: "Login required: https://github.com/login/device - Code: XXXX"
 with MicrosoftTunnel(config) as tunnel:
     print(f"Tunnel URL: {tunnel.tunnel_url}")
     input("Press Enter to stop...")
@@ -172,11 +171,17 @@ def create_tunnel_with_retry(port: int, max_retries: int = 3):
 
 ### Login Required
 If the tunnel fails to start with login errors:
-1. Ensure `verbose=True` is set to see the login code.
-2. Complete the device login flow at https://github.com/login/device.
-3. The token is cached locally, so subsequent runs won't require login.
+1. Complete the device login flow at https://github.com/login/device, with the code that is shown.
+2. The token is cached locally, so subsequent runs won't require login.
 
 ### Port Conflicts
 If you see "hosting port" errors:
 - Ensure the local service is running on the specified port.
 - Check if another tunnel is already using the same `tunnel_id`.
+
+### Another Port Is Public as Well
+A tunnel ID keeps its ports, and all of them are public while the tunnel is running. If there are others than the one you asked for, there is a warning with the command to remove them. Use a different `tunnel_id` for each service to keep them apart.
+
+### Warning Page
+Browsers get a warning page from Microsoft on the first visit. Requests with the header `X-Tunnel-Skip-AntiPhishing-Page` don't, see the [documentation](https://learn.microsoft.com/en-us/azure/developer/dev-tunnels/security).
+
