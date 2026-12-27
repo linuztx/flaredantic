@@ -9,3 +9,4 @@ class TailscaleConfig(BaseConfig):
     hostname: str = "flaredantic"
     auth_key: Optional[str] = field(default=None, repr=False)
     use_system: bool = False
+    protocol: str = "http"  # http or https

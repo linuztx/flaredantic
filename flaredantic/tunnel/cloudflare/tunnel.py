@@ -1,121 +1,110 @@
+import re
 import subprocess
-import threading
-import os
-from typing import Union, Optional
+from pathlib import Path
+from typing import Any, Dict, Optional, Union
 from ...base.tunnel import BaseTunnel
-from ...core.exceptions import TunnelError
-from ...core.logging_config import setup_logger, GREEN, RESET
-from ...core.notify import NotifyEvent
+from ...core.exceptions import CloudflaredTunnelError
+from ...utils.termux import is_termux
 from .config import FlareConfig
 from .downloader import FlareDownloader
 
+URL = re.compile(r"https://(?!api\.)[\w-]+\.trycloudflare\.com")
+CONNECTED = re.compile(r"Registered tunnel connection|Connection \S+ registered")
+# "2026-01-01T00:00:00Z ERR " at the start of a log line
+LOG_PREFIX = re.compile(r"^\S+Z ([A-Z]{3}) ")
+
+# cloudflared's settings. A file of our own, as with the user's (~/.cloudflared/config.yml)
+# it would publish the services in there instead of the port it is given here.
+CLOUDFLARED_CONFIG = """\
+# Written by flaredantic
+# To install an update cloudflared exits, which would end the tunnel
+no-autoupdate: true
+# With QUIC blocked (UDP port 7844), switch to HTTP/2 after 15 seconds instead of a minute
+max-edge-addr-retries: 1
+"""
+
+
 class FlareTunnel(BaseTunnel):
-    def __init__(self, config: Union[FlareConfig, dict]):
+    """
+    Cloudflare quick tunnel
+    """
+    name = "cloudflare"
+    label = "Cloudflare tunnel"
+    program = "cloudflared"
+    protocols = ("http", "https")
+    reason_lines = 1  # It repeats the error that made it give up
+    config_class = FlareConfig
+    error_class = CloudflaredTunnelError
+
+    config: FlareConfig
+
+    def __init__(self, config: Union[FlareConfig, Dict[str, Any]]) -> None:
         """
         Initialize FlareTunnel with configuration
-        
+
         Args:
             config: FlareConfig object or dict with configuration parameters
         """
-        super().__init__()
-        if isinstance(config, dict):
-            self.config = FlareConfig(**config)
-        else:
-            self.config = config
-            
-        self.tunnel_process: Optional[subprocess.Popen] = None
-        self._stop_event = threading.Event()
-        
-        # Initialize logger and ensure bin directory exists
-        self.logger = setup_logger(self.config.verbose)
+        super().__init__(config)
         self.config.bin_dir.mkdir(parents=True, exist_ok=True)
         self.logger.debug(f"Using binary directory: {self.config.bin_dir}")
+        self._assigned_url: Optional[str] = None
+        self._last_error: Optional[str] = None
 
-    def _extract_tunnel_url(self, process: subprocess.Popen) -> None:
-        """Extract tunnel URL from cloudflared output"""
-        self.logger.debug("Starting tunnel URL extraction...")
-        if process.stdout is None:
-            self.logger.error("Process stdout is not available")
-            return
-            
-        while not self._stop_event.is_set():
-            line = process.stdout.readline()
-            if not line:
-                break
-
-            line = line if isinstance(line, str) else line.decode('utf-8')
-            if "trycloudflare.com" in line and "https://" in line:
-                if "api.trycloudflare.com" in line:
-                    self.logger.debug("Skipping api.trycloudflare.com URL")
-                    continue
-                start = line.find("https://")
-                end = line.find("trycloudflare.com") + len("trycloudflare.com")
-                self.tunnel_url = line[start:end].strip()
-                self.logger.info(f"Tunnel URL: {GREEN}{self.tunnel_url}{RESET}")
-                return
-
-    def start(self) -> str:
-        """
-        Start the cloudflare tunnel
-        
-        Returns:
-            Tunnel URL once available
-        """
+    def _prepare(self) -> None:
         if not self.binary_path:
-            self.logger.debug("No cloudflared binary found, downloading...")
-            downloader = FlareDownloader(self.config.bin_dir, self.config.verbose)
-            self.binary_path = downloader.download()
+            self.binary_path = FlareDownloader(self.config.bin_dir, self.config.verbose).download()
 
-        self.notify(NotifyEvent.CREATING_TUNNEL, f"Starting Cloudflare tunnel on port {self.config.port}...")
-        self.logger.info(f"Starting Cloudflare tunnel on port {self.config.port}...")
-        try:
-            self.tunnel_process = subprocess.Popen(
-                [
-                    str(self.binary_path),
-                    "tunnel",
-                    "--protocol",
-                    "http2" if "TERMUX_VERSION" in os.environ else "quic",
-                    "--url",
-                    f"http://localhost:{self.config.port}"
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                bufsize=1,
-                universal_newlines=True
+    def _write_config(self) -> Path:
+        path = self.config.bin_dir / "cloudflared.yml"
+        if not path.exists() or path.read_text(encoding="utf-8") != CLOUDFLARED_CONFIG:
+            path.write_text(CLOUDFLARED_CONFIG, encoding="utf-8")
+        return path
+
+    def _launch(self) -> subprocess.Popen:
+        self._assigned_url = None
+        self._last_error = None
+        cmd = [
+            str(self.binary_path),
+            "tunnel",
+            "--config", str(self._write_config()),
+            # auto is QUIC, and HTTP/2 if that doesn't get through
+            "--protocol", "http2" if is_termux() else "auto",
+            "--url", f"{self.protocol}://localhost:{self.config.port}"
+        ]
+        if self.protocol == "https":
+            cmd.append("--no-tls-verify")  # Local servers use self-signed certificates
+        return self._spawn(cmd)
+
+    def _parse_line(self, line: str) -> Optional[str]:
+        match = URL.search(line)
+        if match:
+            self._assigned_url = match.group()
+        # The URL is printed before cloudflared is connected. Until it is (and it may never
+        # be, see above) visitors get an error page.
+        return self._assigned_url if CONNECTED.search(line) else None
+
+    def _on_timeout(self) -> Optional[str]:
+        if not self._assigned_url:
+            return None
+        if self._last_error:
+            raise self.error_class(
+                f"cloudflared could not connect to Cloudflare in {self.config.timeout}s: {self._last_error}",
+                code="timeout",
+                hint="Allow outgoing connections to port 7844 (UDP or TCP), or use a provider that needs another port"
             )
-            self.logger.debug("Tunnel process started")
+        # Nothing went wrong, so it is connected and only says so in other words
+        self._warn("cloudflared didn't confirm that it is connected, the URL may not work")
+        return self._assigned_url
 
-            url_thread = threading.Thread(
-                target=self._extract_tunnel_url,
-                args=(self.tunnel_process,),
-                daemon=True
-            )
-            url_thread.start()
-            self.logger.debug(f"Waiting for tunnel URL (timeout: {self.config.timeout}s)...")
-            url_thread.join(timeout=self.config.timeout)
-
-            if not self.tunnel_url:
-                self.logger.error("Timeout waiting for tunnel URL")
-                self.notify(NotifyEvent.ERROR, "Timeout waiting for tunnel URL")
-                raise TunnelError("Timeout waiting for tunnel URL")
-
-            self.notify(NotifyEvent.TUNNEL_URL, self.tunnel_url, {"url": self.tunnel_url})
-            return self.tunnel_url
-
-        except Exception as e:
-            self.logger.error(f"Failed to start tunnel: {str(e)}")
-            self.notify(NotifyEvent.ERROR, f"Failed to start tunnel: {str(e)}")
-            self.stop()
-            raise TunnelError(f"Failed to start tunnel: {str(e)}") from e
-
-    def stop(self) -> None:
-        """Stop the cloudflare tunnel"""
-        self._stop_event.set()
-        if self.tunnel_process:
-            self.logger.info("Stopping Cloudflare tunnel...")
-            self.tunnel_process.terminate()
-            self.tunnel_process.wait()
-            self.tunnel_process = None
-            self.tunnel_url = None
-            self.notify(NotifyEvent.TUNNEL_STOPPED, "Cloudflare tunnel stopped")
-            self.logger.debug("Tunnel stopped successfully") 
+    def _explain(self, line: str) -> str:
+        if "429 Too Many Requests" in line:
+            self._hint = "Cloudflare limits how often tunnels can be created. Wait a few minutes, or use another provider"
+        match = LOG_PREFIX.match(line)
+        if not match:
+            return line
+        message = line[match.end():]
+        if match.group(1) not in ("ERR", "FTL") or message.startswith((" ", "Please try")):
+            return ""  # Not an error, or advice on the previous one
+        self._last_error = message
+        return message

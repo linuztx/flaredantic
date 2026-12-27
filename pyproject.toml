@@ -1,21 +1,22 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "flaredantic"
 dynamic = ["version"]
-description = "Create Cloudflare, Microsoft, Serveo, and Tailscale tunnels with ease."
+description = "Give a local port a public URL, from the command line, Python or an AI agent, with Cloudflare, bore, Pinggy, localhost.run, Serveo, Microsoft Dev Tunnels or Tailscale Funnel."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.6"
+requires-python = ">=3.9"
 authors = [
     { name = "linuztx", email = "linuztx@gmail.com" }
 ]
 keywords = [
-    "cloudflare", "serveo", "microsoft", "tailscale", "funnel", "tunnel",
-    "networking", "proxy", "localhost", "expose", "ngrok-alternative"
+    "cloudflare", "serveo", "microsoft", "tailscale", "funnel", "pinggy",
+    "bore", "localhost.run", "tunnel", "networking", "proxy", "localhost",
+    "expose", "ngrok-alternative", "ai-agents", "agent-skills"
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -29,14 +30,13 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.6",
-    "Programming Language :: Python :: 3.7",
-    "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
 ]
 dependencies = [
     "requests",
@@ -56,4 +56,16 @@ version = { attr = "flaredantic.__version__.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["flaredantic*"]
+
+[tool.setuptools.package-data]
+flaredantic = ["py.typed"]
+
+[dependency-groups]
+test = [
+    "pytest",
+    "distlib; sys_platform == 'win32'",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
