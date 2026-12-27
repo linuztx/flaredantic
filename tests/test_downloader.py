@@ -1,4 +1,5 @@
 import io
+import os
 import tarfile
 import threading
 import zipfile
@@ -107,7 +108,7 @@ def test_executable(server, tmp_path):
     server.files["example-linux"] = b"#!/bin/sh"
     path = downloader(server, tmp_path, "example-linux", "example").download()
     assert path.read_bytes() == b"#!/bin/sh"
-    assert path.stat().st_mode & 0o100
+    assert os.access(path, os.X_OK)
     # Now it is there
     assert downloader(server, tmp_path, "example-linux", "example").download() == path
     assert server.requests == ["example-linux"]
