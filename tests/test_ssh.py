@@ -12,7 +12,7 @@ import pytest
 from conftest import wait_for
 from flaredantic import TunnelError
 from flaredantic.base.ssh import SSHConfig, SSHTunnel
-from web import Site, is_open, visit_address
+from servers import Site, is_open, visit_address
 
 asyncssh = pytest.importorskip("asyncssh")
 pytestmark = pytest.mark.skipif(not shutil.which("ssh"), reason="needs an SSH client")

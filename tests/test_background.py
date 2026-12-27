@@ -8,11 +8,9 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
-import flaredantic
 from conftest import is_running, wait_for
 from fakes import BORE, CLOUDFLARED, CLOUDFLARED_CONNECTED, CLOUDFLARED_URL, CLOUDFLARED_URL_LINES, DEVTUNNEL
 from flaredantic import ActionRequiredError, ConfigError, TunnelError, background
@@ -27,8 +25,7 @@ def python(code):
     """
     return subprocess.Popen(
         [sys.executable, "-c", f"from flaredantic import background\n{code}"],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-        env=dict(os.environ, PYTHONPATH=str(Path(flaredantic.__file__).parents[1]))
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8"
     )
 
 
@@ -226,8 +223,13 @@ def test_worker_stops_cleanly_when_asked_to(programs):
     assert background.find(8080) == []
 
 
-def test_stop_while_starting(programs):
+@pytest.mark.parametrize("killed", [False, True])
+def test_stop_while_starting(programs, monkeypatch, killed):
     programs.install("cloudflared", "run_until_stopped()")
+    if killed:  # As always on Windows. It is stop() that cleans up then, a moment later.
+        monkeypatch.setattr(signal, "SIGTERM", getattr(signal, "SIGKILL", signal.SIGTERM))
+        delete = store.delete
+        monkeypatch.setattr(store, "delete", lambda name: (time.sleep(0.5), delete(name)))
     errors = []
 
     def start():

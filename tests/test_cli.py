@@ -8,7 +8,6 @@ import socket
 import subprocess
 import sys
 import threading
-from pathlib import Path
 
 import pytest
 
@@ -26,11 +25,6 @@ FLARE_WITH_SERVEO = [
     "import flaredantic.tunnel.serveo.tunnel as serveo; serveo.serveo_port = lambda: 22\n"
     "from flaredantic.cli import main; main()"
 ]
-
-
-@pytest.fixture(autouse=True)
-def importable(monkeypatch):
-    monkeypatch.setenv("PYTHONPATH", str(Path(flaredantic.__file__).parents[1]))
 
 
 def flare(*args, timeout=60, **options):

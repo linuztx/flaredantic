@@ -14,7 +14,7 @@ import requests
 from conftest import wait_for
 from flaredantic import ActionRequiredError, TunnelError, background
 from flaredantic.tunnel.bore.downloader import BoreDownloader
-from web import Site, is_open, visit_address
+from servers import Site, is_open, visit_address
 
 pytestmark = pytest.mark.skipif("FLAREDANTIC_LIVE" not in os.environ, reason="opens real tunnels")
 

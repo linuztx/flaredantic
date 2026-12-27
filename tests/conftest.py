@@ -1,6 +1,8 @@
 import json
 import os
+import runpy
 import signal
+import socket
 import sys
 import textwrap
 import time
@@ -9,8 +11,25 @@ from typing import Optional
 
 import pytest
 
+import flaredantic
 from flaredantic import background, notifier
 from flaredantic.core.process import ProcessRef
+from servers import NameServer
+
+# Runs at the start of every Python process of a test
+OFFLINE = '''\
+import socket
+real_getaddrinfo = socket.getaddrinfo
+
+def getaddrinfo(host, port, *args, **options):
+    if host == "kevin.ns.cloudflare.com":
+        return real_getaddrinfo("127.0.0.1", NAME_SERVER_PORT, *args, **options)
+    if host in (None, "", "localhost", "127.0.0.1", "::1"):
+        return real_getaddrinfo(host, port, *args, **options)
+    raise socket.gaierror(socket.EAI_NONAME, f"The tests have no internet, {host} can't be reached")
+
+socket.getaddrinfo = getaddrinfo
+'''
 
 # Runs before the code of every fake program. FAKE_LOG is a line for every call.
 PRELUDE = '''\
@@ -88,13 +107,28 @@ def home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def offline(monkeypatch):
+def name_server(tmp_path, monkeypatch):
     """
-    Makes requests to the internet fail at once, except in the live tests
+    Keeps the tests and what they start away from the internet, except for the live tests.
+    Only the names of Cloudflare's tunnels are there, at a name server of our own.
     """
-    if "FLAREDANTIC_LIVE" not in os.environ:
+    source = str(Path(flaredantic.__file__).parents[1])
+    monkeypatch.setenv("PYTHONPATH", source)
+    if "FLAREDANTIC_LIVE" in os.environ:
+        yield
+        return
+    with NameServer() as server:
+        directory = tmp_path / "offline"
+        directory.mkdir()
+        script = directory / "sitecustomize.py"
+        script.write_text(OFFLINE.replace("NAME_SERVER_PORT", str(server.port)))
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(directory), source]))
+        monkeypatch.syspath_prepend(directory)  # Which the background processes get
+        monkeypatch.setattr(socket, "getaddrinfo", socket.getaddrinfo)  # To put it back
+        runpy.run_path(str(script))
         for name in ("HTTPS_PROXY", "https_proxy"):
             monkeypatch.setenv(name, "http://")
+        yield server
 
 
 @pytest.fixture(autouse=True)

@@ -258,6 +258,10 @@ def _wait_until_running(
                 raise ActionRequiredError(tunnel.action)
         time.sleep(0.1)
         current = store.load(tunnel.name)
+        if current and current.error and current.error["code"] == "killed":
+            # That may be stop(), which is about to delete it
+            with store.lock():
+                current = store.load(tunnel.name)
         if not current:
             raise TunnelError(f"{tunnel.name} was stopped before it was ready", code="stopped")
         tunnel = current

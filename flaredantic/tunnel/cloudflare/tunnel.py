@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Union
 from ...base.tunnel import BaseTunnel
 from ...core.exceptions import CloudflaredTunnelError
+from ...utils.dns import name_exists
 from ...utils.termux import is_termux
 from .config import FlareConfig
 from .downloader import FlareDownloader
@@ -14,10 +15,13 @@ CONNECTED = re.compile(r"Registered tunnel connection|Connection \S+ registered"
 # "2026-01-01T00:00:00Z ERR " at the start of a log line
 LOG_PREFIX = re.compile(r"^\S+Z ([A-Z]{3}) ")
 
-# A resolver that doesn't remember that one of Cloudflare's names did not exist yet, and
-# how many seconds to wait until it knows the name of a new tunnel. It takes 2 to 8.
-RESOLVER_URL = "https://cloudflare-dns.com/dns-query"
+# Where the names of the tunnels are, and a name server that is in charge of them
+DOMAIN = "trycloudflare.com"
+NAME_SERVER = "kevin.ns.cloudflare.com"
+
+# Seconds to wait until the name of a new tunnel exists at most, and if that can't be seen
 NAME_TIMEOUT = 30
+USUAL_NAME_DELAY = 5
 
 # cloudflared's settings. A file of our own, as with the user's (~/.cloudflared/config.yml)
 # it would publish the services in there instead of the port it is given here.
@@ -105,30 +109,25 @@ class FlareTunnel(BaseTunnel):
 
     def _finish(self, url: str) -> None:
         """
-        Wait until the name of the tunnel exists, a few seconds after the tunnel does. Other
-        resolvers remember for a minute or more if someone asks for it before that, so the
-        URL would seem dead to whoever opens it at once.
+        Wait until the name of the tunnel exists, a few seconds after the tunnel does. If
+        someone opens the URL before that, their resolver remembers for a minute or more
+        that there is no such name, and the tunnel seems to be dead.
         """
-        import requests
-
         name = url.split("/")[2]
-        deadline = time.monotonic() + NAME_TIMEOUT
-        while time.monotonic() < deadline:
-            try:
-                answer = requests.get(
-                    RESOLVER_URL,
-                    params={"name": name, "type": "A"},
-                    headers={"Accept": "application/dns-json"},
-                    timeout=3
-                )
-                if "Answer" in answer.json():
-                    return
-            except Exception as e:  # The tunnel is fine, whatever is wrong here
-                self.logger.debug(f"Could not check whether {name} exists yet: {e}")
+        # First one that is always there. If someone else answers, it is a resolver, and
+        # that must not be asked for the new name too early either.
+        if not name_exists(DOMAIN, NAME_SERVER):
+            self.logger.debug(f"Can't see whether {name} exists, waiting {USUAL_NAME_DELAY}s for it")
+            self._stop_event.wait(USUAL_NAME_DELAY)
+            return
+        started = time.monotonic()
+        while not name_exists(name, NAME_SERVER):
+            if time.monotonic() - started > NAME_TIMEOUT:
+                self._warn("The name of the tunnel doesn't exist yet, the URL may not work for the first minutes")
                 return
             if self._stop_event.wait(0.5):
                 return
-        self._warn("The name of the tunnel isn't known yet, the URL may not work for the first minutes")
+        self.logger.debug(f"The name exists after {time.monotonic() - started:.1f}s")
 
     def _explain(self, line: str) -> str:
         if "429 Too Many Requests" in line:

@@ -1,9 +1,10 @@
 """
-A local web server to expose, and ways to visit it
+Local servers: a web server to expose, with ways to visit it, and a name server
 """
 import http.server
 import socket
 import ssl
+import struct
 import threading
 import uuid
 
@@ -51,6 +52,51 @@ class Site:
         self._closing.set()
         self._server.shutdown()
         self._server.server_close()
+
+
+class NameServer:
+    """
+    Answers like the name server that is in charge of trycloudflare.com. Every name exists,
+    unless a test changes that.
+    """
+    def __init__(self):
+        self.asked = []
+        self.exists = lambda name: True
+        self.in_charge = True
+        self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._socket.bind(("127.0.0.1", 0))
+        self.port = self._socket.getsockname()[1]
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self._socket.sendto(b"", ("127.0.0.1", self.port))
+        self._thread.join()
+        self._socket.close()
+
+    def _serve(self):
+        while True:
+            try:
+                query, client = self._socket.recvfrom(512)
+            except ConnectionResetError:
+                continue  # Windows: the client of the last answer is gone
+            if not query:
+                return
+            question, labels = query[12:], []
+            while question[0]:
+                labels.append(question[1:question[0] + 1].decode())
+                question = question[question[0] + 1:]
+            name = ".".join(labels)
+            self.asked.append(name)
+            exists = self.exists(name)
+            flags = 0x8000 | (0x0400 if self.in_charge else 0x0080) | (0 if exists else 3)
+            answer = query[:2] + struct.pack(">5H", flags, 1, int(exists), 0, 0) + query[12:]
+            if exists:
+                answer += struct.pack(">3HIH4B", 0xC00C, 1, 1, 60, 4, 192, 0, 2, 1)
+            self._socket.sendto(answer, client)
 
 
 def visit_address(address, context=None):

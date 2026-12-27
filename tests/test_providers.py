@@ -3,10 +3,9 @@ Each provider, with a fake of its program: how it is called, and what is made of
 """
 import sys
 import threading
-from types import SimpleNamespace
+import time
 
 import pytest
-import requests
 
 from conftest import is_running, wait_for
 from fakes import (
@@ -98,36 +97,44 @@ run_until_stopped()
         assert connected.exists()
 
 
-@pytest.fixture
-def resolver(monkeypatch):
-    """
-    Collects which names Cloudflare's resolver is asked for. It knows them from the third time on.
-    """
-    asked = []
-
-    def get(url, params, **options):
-        assert url.startswith("https://cloudflare-dns.com/")
-        asked.append(params["name"])
-        answer = {"Status": 0, "Answer": [{"data": "104.16.230.132"}]} if len(asked) > 2 else {"Status": 3}
-        return SimpleNamespace(json=lambda: answer)
-
-    monkeypatch.setattr(requests, "get", get)
-    return asked
-
-
-def test_cloudflare_url_is_only_handed_out_once_its_name_exists(programs, resolver):
+def test_cloudflare_url_is_only_handed_out_once_its_name_exists(programs, name_server):
     programs.install("cloudflared", CLOUDFLARED)
+    name = CLOUDFLARED_URL[len("https://"):]
+    name_server.exists = lambda asked: asked != name or name_server.asked.count(name) > 2
     with FlareTunnel({"port": 8080}) as tunnel:
-        assert resolver == [CLOUDFLARED_URL[len("https://"):]] * 3
+        assert name_server.asked == ["trycloudflare.com", name, name, name]
         assert tunnel.warnings == []
 
 
-def test_cloudflare_name_that_does_not_appear(programs, resolver, monkeypatch):
+def test_cloudflare_name_that_does_not_appear(programs, name_server, monkeypatch):
     programs.install("cloudflared", CLOUDFLARED)
+    name_server.exists = lambda asked: asked == "trycloudflare.com"
     monkeypatch.setattr("flaredantic.tunnel.cloudflare.tunnel.NAME_TIMEOUT", 0.1)
     with FlareTunnel({"port": 8080}) as tunnel:
         assert tunnel.tunnel_url == CLOUDFLARED_URL
-        assert "isn't known yet" in tunnel.warnings[0]
+        assert "doesn't exist yet" in tunnel.warnings[0]
+
+
+def test_cloudflare_name_that_can_not_be_seen(programs, name_server, monkeypatch):
+    # The resolver of the network has answered. It would remember that the name is not there yet.
+    programs.install("cloudflared", CLOUDFLARED)
+    name_server.in_charge = False
+    monkeypatch.setattr("flaredantic.tunnel.cloudflare.tunnel.USUAL_NAME_DELAY", 0.5)
+    started = time.monotonic()
+    with FlareTunnel({"port": 8080}) as tunnel:
+        assert time.monotonic() - started >= 0.5
+        assert tunnel.warnings == []
+    assert name_server.asked == ["trycloudflare.com"]
+
+
+def test_stop_while_waiting_for_the_name(programs, name_server):
+    programs.install("cloudflared", CLOUDFLARED)
+    name_server.exists = lambda asked: asked == "trycloudflare.com"
+    tunnel = FlareTunnel({"port": 8080})
+    threading.Timer(1, tunnel.stop).start()
+    with pytest.raises(CloudflaredError, match="Stopped before the tunnel was ready"):
+        tunnel.start()
+    assert tunnel.processes == []
 
 
 def test_cloudflare_that_can_not_connect(programs):
