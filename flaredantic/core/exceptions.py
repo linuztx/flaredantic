@@ -41,13 +41,15 @@ class ActionRequiredError(TunnelError):
     Raised when someone has to open a link before a background tunnel can start
 
     Attributes:
-        action: What to do: type (e.g. "login"), message, url, and for some logins a code
+        action: What to do: type (e.g. "login"), title, message, url, and for some logins a code
+        repeated: Whether it was raised for the same thing before, which isn't done yet
     """
     code = "action_required"
 
-    def __init__(self, action: Dict[str, Any], *, hint: Optional[str] = None) -> None:
+    def __init__(self, action: Dict[str, Any], *, repeated: bool = False, hint: Optional[str] = None) -> None:
         super().__init__(action["message"], hint=hint)
         self.action = action
+        self.repeated = repeated
 
 
 class DownloadError(FlaredanticError):

@@ -94,6 +94,12 @@ def test_json(path):
     assert list(shown) == list(real)
 
 
+def test_login():
+    readme = README.read_text(encoding="utf-8")
+    link = "https://login.tailscale.com/a/1a2b3c4d5e6f"
+    assert f"\n{cli._describe_action({'title': 'Login required', 'url': link})}\n{cli.NEXT_STEP}:\n" in readme
+
+
 def test_providers_and_their_options():
     readme, skill = README.read_text(encoding="utf-8"), SKILL.read_text(encoding="utf-8")
     for tunnel in PROVIDERS.values():

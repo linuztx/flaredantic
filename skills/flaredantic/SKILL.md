@@ -71,10 +71,17 @@ one to use:
 Leave out `--ttl` if the URL is meant to stay in use, and tell the user that it only works while
 this computer, the server and the tunnel are running.
 
-The first time, the command exits with 4, and stderr has a link to log in, maybe with a code to
-enter there. Give both to the user. They have 15 minutes. When they are done, run the same command
-again to get the URL. Doing that too early or too late is no problem, it prints the link that is
-valid then.
+The first time, and again when a login has expired, the user has to open links. There can be more
+than one: `tailscale` asks to log in, and then to enable Funnel. For each of them, the command
+prints the link, exits with 4, and waits in the background for up to 15 minutes. There is no public
+URL yet. Go on like this until there is one:
+
+1. Give the user the whole link, and the code to enter there if the output has one. Say what it is
+   for, and ask them to tell you when they are done. It is their account, so don't log in for them.
+2. When they say so, run the same command again. It prints the public URL and exits with 0, or it
+   prints the next link and exits with 4. "Still to do" means that the last one isn't done yet.
+
+Coming back too late is no problem, the command prints a new link then.
 
 ## What the local port speaks
 
@@ -103,7 +110,8 @@ With `--json`, a command prints one JSON object instead. For `flare start`:
 {"name": "cloudflare-8080", "status": "running", "url": "https://...", "port": 8080, "protocol": "http", "provider": "cloudflare", "started_at": "...", "expires_at": "...", "warnings": [], "action": null, "error": null, "reused": false}
 ```
 
-If someone has to log in, `action` has the `url` to open and maybe a `code`.
+If the user has to open a link, `status` is `action_required`, `action` has its `title`, the `url`
+and maybe a `code`, and `hint` tells how to go on.
 
 ## Exit codes
 
@@ -113,7 +121,7 @@ If someone has to log in, `action` has the `url` to open and maybe a `code`.
 | 1 | Failed | stderr says why, and what else may work |
 | 2 | Wrong usage | See `flare start --help` |
 | 3 | There is no such tunnel | It has been stopped already, see `flare list` |
-| 4 | The user has to log in | See above |
+| 4 | The user has to open a link first | Give it to them, then run the same command again, see [above](#a-url-that-stays-the-same) |
 
 ## Providers
 
@@ -125,8 +133,8 @@ The default is right in most cases. Choose another one with `--provider`:
 | `pinggy` | http, https, tcp, tls | Default for tcp and tls. Ends after 60 minutes. Browsers show a warning page first |
 | `localhost.run` | http | The URL changes from time to time, `flare list` has the current one |
 | `serveo` | http, tcp | Ends after 10 minutes. Browsers show a warning page first. tcp needs an account there |
-| `microsoft` | http, https | Needs a GitHub account. Browsers show a warning page on the first visit |
-| `tailscale` | http, https | Needs a Tailscale account. The first time, the URL can take 10 minutes to work |
+| `microsoft` | http, https | Needs a login with GitHub. Browsers show a warning page on the first visit |
+| `tailscale` | http, https | Needs a login, and Funnel enabled. The first time, the URL can take 10 minutes to work |
 | `bore` | tcp | For a bore server of the user: `flare start 5432 --provider bore -o server=HOST` |
 
 Event streams get through `pinggy`, best for up to an hour, and `localhost.run`, for longer.

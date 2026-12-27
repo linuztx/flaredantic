@@ -45,6 +45,7 @@ class Worker:
         self._running_since: Optional[float] = None
         self._lock = threading.Lock()  # Protects the record
         self._closing = False
+        self._watched_action: Optional[Dict[str, Any]] = None
         self._action_timer: Optional[threading.Timer] = None
         self._gave_up = False
 
@@ -125,18 +126,24 @@ class Worker:
                     record.expires_at = store.timestamp(self._running_since + min(limits))
             else:
                 record.status = store.ACTION_REQUIRED if record.action else store.STARTING
-                record.message = message or record.message
+                # The request for the user is not progress, and is over once it is done
+                record.message = "" if record.action else message or record.message
             store.save(record)
             self._watch_action()
 
     def _watch_action(self) -> None:
-        if self.record.action and not self._action_timer:
+        """
+        Set how long to wait for someone, which starts again with every link
+        """
+        if self.record.action == self._watched_action:
+            return
+        self._watched_action = self.record.action
+        if self._action_timer:
+            self._action_timer.cancel()
+        if self.record.action:
             self._action_timer = threading.Timer(ACTION_TIMEOUT, self._give_up)
             self._action_timer.daemon = True
             self._action_timer.start()
-        elif not self.record.action and self._action_timer:
-            self._action_timer.cancel()
-            self._action_timer = None
 
     def _give_up(self) -> None:
         self._gave_up = True

@@ -8,9 +8,11 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
+import subprocess
 import sys
 from dataclasses import fields
 from typing import IO, Any, Callable, Dict, List, NoReturn, Optional, Type
@@ -22,6 +24,7 @@ from .base.config import PROTOCOLS
 from .base.ssh import SSHConfig
 from .base.tunnel import BaseTunnel
 from .core.exceptions import ActionRequiredError, ConfigError, FlaredanticError, TunnelError
+from .core.process import IS_WINDOWS
 from .providers import PROVIDERS, get_provider, providers_for
 
 EXIT_OK = 0
@@ -52,12 +55,16 @@ ask for is running already, print the URL of that. The tunnel runs until flare s
 """
 
 START_EPILOG = """\
-Some providers need someone to log in the first time. Then this prints the link to open and
-exits with 4, and the same command prints the URL after that. On a terminal it waits.
+Some providers need someone to log in the first time. Then this prints a link to open and
+exits with 4. After that, run it again: it prints the URL, or the link for the next step.
 
 options of the providers, for -o:
 {options}
 """
+
+
+# What to do after opening a link, followed by the command
+NEXT_STEP = "Once the user has done that, run this again. It prints the public URL, or the link for the next step"
 
 
 class UsageError(Exception):
@@ -145,19 +152,24 @@ def _start(args: argparse.Namespace) -> int:
     if args.foreground:
         return _start_in_foreground(args, tunnel_class, options)
 
-    progress = Progress(quiet=args.json, verbose=args.verbose)
+    progress = Progress(quiet=args.json, verbose=args.verbose, show_actions=args.wait)
     try:
         tunnel = background.start(
             args.port, args.provider, args.protocol, name=args.name, ttl=args.ttl, timeout=args.timeout,
-            wait_for_user=progress.has_viewer, on_progress=progress, **options
+            wait_for_user=args.wait, on_progress=progress, **options
         )
     except ActionRequiredError as e:
+        # Never wait for that by default, not even on a terminal: agents use one as well, and
+        # only get to tell someone about the link when the command has ended
+        progress.clear()
         assert progress.tunnel
-        hint = "Once the user has done that, run the same command again to get the URL"
+        command = _command_to_repeat(args, progress.tunnel)
         if args.json:
-            _print_json(dict(_to_dict(progress.tunnel), hint=hint))
+            state = "The user has not done that yet. " if e.repeated else ""
+            _print_json(dict(_to_dict(progress.tunnel), hint=f"{state}{NEXT_STEP}: {command}"))
         else:
-            print(f"{e}\n{hint}", file=sys.stderr)
+            state = "Still to do: " if e.repeated else ""
+            print(f"{state}{_describe_action(e.action)}\n{NEXT_STEP}:\n\n  {command}", file=sys.stderr)
         return EXIT_ACTION_REQUIRED
     except TunnelError as e:
         if progress.tunnel:
@@ -271,6 +283,8 @@ def _list(args: argparse.Namespace) -> int:
         ])
         for tunnel in tunnels:
             _print_warnings(tunnel)
+            if tunnel.action:
+                print(f"{tunnel.name} waits for a link to be opened, see flare status {tunnel.name}", file=sys.stderr)
     else:
         print("No tunnels are running", file=sys.stderr)
     return EXIT_OK
@@ -293,7 +307,9 @@ def _status(args: argparse.Namespace) -> int:
                 "started": tunnel.started_at,
                 "ends": ends and f"{ends} ({tunnel.expires_at})",
                 "progress": not tunnel.action and tunnel.message,
-                "to do": tunnel.action and tunnel.action["message"],
+                "to do": tunnel.action and f"{tunnel.action['title']}, open the link in a browser",
+                "link": tunnel.action and tunnel.action["url"],
+                "code": tunnel.action and tunnel.action.get("code"),
                 "error": tunnel.error and tunnel.error["message"],
                 "warning": " ".join(tunnel.warnings)
             }
@@ -382,6 +398,10 @@ def _create_parser() -> argparse.ArgumentParser:
     start.add_argument("--ttl", type=_duration, metavar="TIME", help="stop after this time, e.g. 90s, 15m, 2h or 1d")
     start.add_argument("--name", help="name for the tunnel (default: PROVIDER-PORT)")
     start.add_argument("-o", "--option", action="append", default=[], metavar="KEY=VALUE", help="see below")
+    start.add_argument(
+        "-w", "--wait", action="store_true",
+        help="for people at a terminal: wait while you open the links to log in, instead of exiting with 4"
+    )
     start.add_argument("-f", "--foreground", action="store_true", help="run until Ctrl+C instead, e.g. in a container")
     _add_common_options(start, default=argparse.SUPPRESS)
     add_json(start)
@@ -481,27 +501,38 @@ class Progress:
     """
     Shows what start is waiting for, if there is someone to see it
     """
-    def __init__(self, quiet: bool, verbose: bool) -> None:
+    def __init__(self, quiet: bool, verbose: bool, show_actions: bool) -> None:
+        """
+        Args:
+            quiet: Show nothing else than the actions
+            verbose: Show the log
+            show_actions: Show what someone has to do
+        """
         self.tunnel: Optional[BackgroundTunnel] = None  # As of the last call
-        self.has_viewer = sys.stderr.isatty() and not quiet
+        self._on_terminal = sys.stderr.isatty() and not quiet
         self._verbose = verbose and not quiet
+        self._show_actions = show_actions
+        self._action: Optional[Dict[str, Any]] = None
         self._log: Optional[IO[str]] = None
-        self._request = ""
         self._line = ""
 
     def __call__(self, tunnel: BackgroundTunnel) -> None:
         self.tunnel = tunnel
+        if self._show_actions and tunnel.action and tunnel.action != self._action:
+            self._action = tunnel.action
+            self._show("")
+            print(_describe_action(tunnel.action), file=sys.stderr, flush=True)
         if self._verbose:
             if not self._log and tunnel.status != store.RUNNING:
                 self._log = open(store.log_path(tunnel.name), encoding="utf-8", errors="replace")
             if self._log:
                 sys.stderr.write(self._log.read())
-        elif self.has_viewer:
-            if tunnel.action and tunnel.action["message"] != self._request:
-                self._request = tunnel.action["message"]
-                self.clear()
-                print(self._request, file=sys.stderr)
-            self._show("Waiting until that is done..." if tunnel.action else tunnel.message)
+        elif self._on_terminal and tunnel.action:
+            # Otherwise start() returns the link right away
+            is_waiting = self._show_actions or store.is_action_marked(tunnel)
+            self._show("Waiting until that is done..." if is_waiting else "")
+        elif self._on_terminal:
+            self._show(tunnel.message)
 
     def clear(self) -> None:
         self._show("")
@@ -510,7 +541,7 @@ class Progress:
             self._log = None
 
     def _show(self, line: str) -> None:
-        line = line[:shutil.get_terminal_size().columns - 1]
+        line = line[:(shutil.get_terminal_size().columns or 80) - 1]  # 0 if the terminal doesn't tell
         if line != self._line:
             print(f"\r{' ' * len(self._line)}\r{line}", end="", file=sys.stderr, flush=True)
             self._line = line
@@ -529,6 +560,33 @@ def _not_found(targets: List[str]) -> NotFoundError:
         f"No tunnel for {', '.join(targets)}",
         hint=f"Running: {running}" if running else "No tunnels are running"
     )
+
+
+def _describe_action(action: Dict[str, Any]) -> str:
+    """
+    Tell what someone has to do. The link gets a line of its own, so that it is not cut off
+    or wrapped where the output is shown.
+    """
+    code = f" and enter the code {action['code']}" if action.get("code") else ""
+    return f"{action['title']}. Open this link in a browser{code}:\n\n  {action['url']}\n"
+
+
+def _command_to_repeat(args: argparse.Namespace, tunnel: BackgroundTunnel) -> str:
+    """
+    Get the command that start was called with, for someone who has lost track of it. Without
+    the secrets, as the tunnel has got them.
+    """
+    command = ["flare", "start", str(args.port), "--provider", tunnel.provider]
+    for name in ("protocol", "ttl", "name"):
+        if getattr(args, name):
+            command += [f"--{name}", str(getattr(args, name))]
+    secrets = {field.name for field in fields(get_provider(tunnel.provider).config_class) if not field.repr}
+    for pair in args.option:
+        if pair.partition("=")[0].replace("-", "_") not in secrets:
+            command += ["-o", pair]
+    if args.json:
+        command.append("--json")
+    return subprocess.list2cmdline(command) if IS_WINDOWS else shlex.join(command)
 
 
 def _next_steps(tunnel: BackgroundTunnel) -> str:

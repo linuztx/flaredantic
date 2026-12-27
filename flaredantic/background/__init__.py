@@ -41,6 +41,9 @@ __all__ = [
 # programs, each of which gets TERMINATE_TIMEOUT to exit.
 STOP_TIMEOUT = 20
 
+# Seconds it can take until the tunnel program notices that someone has opened a link
+NOTICE_TIMEOUT = 15
+
 # Seconds for which tunnels that ended by themselves can still be looked up
 REMEMBER = 7 * 24 * 3600
 
@@ -70,7 +73,8 @@ def start(
         name: Name for the tunnel (default: <provider>-<port>)
         ttl: Seconds after which a new tunnel stops by itself
         wait_for_user: Whether to wait if someone has to open a link first, e.g. to log
-            in. Otherwise that raises ActionRequiredError.
+            in. Otherwise that raises ActionRequiredError. The links are in what
+            on_progress gets.
         on_progress: Called with the current state of the tunnel while waiting
         options: More options of the provider, see its config class
 
@@ -80,7 +84,8 @@ def start(
     Raises:
         ConfigError: If an option is wrong
         ActionRequiredError: If someone has to open a link first. The tunnel waits for
-            that in the background, call this again to get it.
+            that in the background. Call this again after that, there can be another
+            link before the tunnel is running.
         TunnelError: If the tunnel can't be started, or another one has that name
     """
     if ttl is not None and ttl <= 0:
@@ -113,7 +118,7 @@ def start(
                 )
             _launch(wanted, config)
     try:
-        tunnel = _wait_until_running(existing or wanted, bool(existing), config.timeout, wait_for_user, on_progress)
+        tunnel = _wait_until_running(existing or wanted, config.timeout, wait_for_user, on_progress)
     except KeyboardInterrupt:
         if not existing:
             stop(wanted)
@@ -235,7 +240,6 @@ def _launch(tunnel: BackgroundTunnel, config: BaseConfig) -> None:
 
 def _wait_until_running(
     tunnel: BackgroundTunnel,
-    was_there: bool,
     timeout: float,
     wait_for_user: bool,
     on_progress: Optional[Callable[[BackgroundTunnel], None]]
@@ -243,10 +247,7 @@ def _wait_until_running(
     """
     Wait until the tunnel can be used, see start()
     """
-    # Whoever comes back after being shown a link has probably opened it. It takes a moment
-    # until that is noticed, so don't ask for the same thing again right away.
-    known_action = tunnel.action if was_there else None
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + min(timeout, NOTICE_TIMEOUT)
     while True:
         if on_progress:
             on_progress(tunnel)
@@ -255,8 +256,12 @@ def _wait_until_running(
         if tunnel.error:
             raise TunnelError(tunnel.error["message"], code=tunnel.error["code"], hint=tunnel.error.get("hint"))
         if tunnel.action and not wait_for_user:
-            if tunnel.action != known_action or time.monotonic() > deadline:
-                raise ActionRequiredError(tunnel.action)
+            # Whoever comes back after being given a link has probably opened it. It takes a
+            # moment until that is noticed, so don't give them the same one right away.
+            repeated = store.is_action_marked(tunnel)
+            if not repeated or time.monotonic() > deadline:
+                store.mark_action(tunnel)
+                raise ActionRequiredError(tunnel.action, repeated=repeated)
         time.sleep(0.1)
         current = store.load(tunnel.name)
         if current and current.error and current.error["code"] == "killed":

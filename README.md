@@ -81,6 +81,7 @@ Options of `flare start`:
 | `--ttl` | Stop the tunnel after this time, e.g. `90s`, `15m`, `2h` or `1d` |
 | `--name` | Name for the tunnel, to use with the other commands (default: `PROVIDER-PORT`) |
 | `-o KEY=VALUE` | An [option of the provider](#all-providers), e.g. `-o hostname=my-app` |
+| `-w`, `--wait` | Wait while you open the links to log in, see [below](#logging-in) |
 | `-f`, `--foreground` | Run until Ctrl+C instead, e.g. in a container |
 | `-t`, `--timeout` | How many seconds starting may take, without downloads (default: 30) |
 | `-v`, `--verbose` | Show detailed progress |
@@ -99,6 +100,25 @@ Options of `flare start`:
 flare start 8443 --protocol https
 flare start 5432 --protocol tcp --ttl 30m
 ```
+
+### Logging in
+
+`microsoft` and `tailscale` need an account. The first time, `flare start` prints a link to open instead of the URL:
+
+```
+$ flare start 8080 --provider tailscale
+Login required. Open this link in a browser:
+
+  https://login.tailscale.com/a/1a2b3c4d5e6f
+
+Once the user has done that, run this again. It prints the public URL, or the link for the next step:
+
+  flare start 8080 --provider tailscale
+```
+
+Meanwhile the tunnel waits in the background, for up to 15 minutes. There can be a second step: Tailscale also asks to enable Funnel if your account doesn't have it yet. After that, no more links are needed until the login expires.
+
+With `--wait`, the command stays there and shows one link after the other until it has the URL.
 
 ### Without a command
 
@@ -145,7 +165,7 @@ If something goes wrong, there is an `error` with a `code`, a `message` and mayb
 | 1 | Failed |
 | 2 | Wrong usage |
 | 3 | There is no such tunnel |
-| 4 | Someone has to open a link first, e.g. to log in. It is in the output. After that, the same command prints the URL |
+| 4 | Someone has to open a link first, e.g. to [log in](#logging-in). After that, the same command prints the URL, or the next link |
 
 ## 🤖 AI Agents
 
@@ -160,9 +180,9 @@ curl -fsSL https://raw.githubusercontent.com/linuztx/flaredantic/main/skills/fla
 Then ask for what you need, for example "Let me open this app on my phone". Other agents that support skills can use the same file, only the directory is another one.
 
 The CLI is made for this as well:
-- It returns as soon as the URL works, and never waits for input
+- It returns as soon as the URL works, and never waits for input or for you to open a link
 - Starting the same tunnel twice returns the one that is running, so there are no leftovers
-- If you have to log in, the agent gets the link to show you (exit code 4), and the URL when it asks again
+- If you have to log in, the agent gets the link to show you (exit code 4). When it asks again, it gets the link for the next step, or the URL
 - Errors say what to try next
 
 ## 🐍 Python API
@@ -247,6 +267,20 @@ for tunnel in background.list_tunnels():
     print(tunnel.name, tunnel.status, tunnel.url)
 
 background.stop(tunnel)
+```
+
+If someone has to open a link first, there is an `ActionRequiredError`, once for each link:
+
+```python
+from flaredantic import ActionRequiredError, background
+
+while True:
+    try:
+        tunnel = background.start(8080, "tailscale")
+        break
+    except ActionRequiredError as e:
+        input(f"{e.action['title']}, open {e.action['url']} and press Enter...")
+print(tunnel.url)
 ```
 
 ### Errors

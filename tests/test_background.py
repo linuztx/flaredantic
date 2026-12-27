@@ -12,11 +12,14 @@ import time
 import pytest
 
 from conftest import is_running, wait_for
-from fakes import BORE, CLOUDFLARED, CLOUDFLARED_CONNECTED, CLOUDFLARED_URL, CLOUDFLARED_URL_LINES, DEVTUNNEL
+from fakes import (
+    BORE, CLOUDFLARED, CLOUDFLARED_CONNECTED, CLOUDFLARED_URL, CLOUDFLARED_URL_LINES, DEVTUNNEL, TAILSCALE, TAILSCALED
+)
 from flaredantic import ActionRequiredError, ConfigError, TunnelError, background
 from flaredantic.background import store, worker
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="there are no such signals on Windows")
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="only on Linux there is a private Tailscale")
 
 
 def python(code):
@@ -288,14 +291,16 @@ def test_action_required(programs, tmp_path):
         background.start(8080, "microsoft")
     assert error.value.action["url"] == "https://github.com/login/device"
     assert error.value.action["code"] == "ABCD-1234"
+    assert not error.value.repeated
     tunnel = background.find(8080)[0]
-    assert (tunnel.status, tunnel.action) == ("action_required", error.value.action)
+    assert (tunnel.status, tunnel.action, tunnel.message) == ("action_required", error.value.action, "")
 
     # Asking again too early: it waits a while before it says the same thing again
     started = time.monotonic()
-    with pytest.raises(ActionRequiredError):
+    with pytest.raises(ActionRequiredError) as error:
         background.start(8080, "microsoft", timeout=1)
     assert time.monotonic() - started >= 1
+    assert error.value.repeated
 
     # The user logs in while someone is asking for the tunnel
     threading.Timer(0.5, (tmp_path / "programs.log.login").touch).start()
@@ -303,6 +308,29 @@ def test_action_required(programs, tmp_path):
     assert tunnel.url == "https://abc123-8080.euw.devtunnels.ms"
     assert tunnel.action is None and tunnel.reused
     assert len(programs.calls("devtunnel")) == 8, "there was one worker all along"
+
+
+@linux_only
+def test_every_link_is_returned_at_once(programs, home, tmp_path):
+    programs.install("tailscale", TAILSCALE, home / "tailscale")
+    programs.install("tailscaled", TAILSCALED, home / "tailscale")
+    (tmp_path / "programs.log.cert").touch()
+    for _ in range(2):  # The second time, the link to enable Funnel is the same. Nobody has seen it from this tunnel.
+        (tmp_path / "programs.log.login").unlink(missing_ok=True)
+        with pytest.raises(ActionRequiredError) as error:
+            background.start(8080, "tailscale")
+        assert error.value.action["type"] == "login"
+
+        # The user logs in, and tells that later. Meanwhile the next step has come up.
+        (tmp_path / "programs.log.login").touch()
+        assert wait_for(lambda: (background.find(8080)[0].action or {}).get("type") == "enable_funnel")
+        started = time.monotonic()
+        with pytest.raises(ActionRequiredError) as error:
+            background.start(8080, "tailscale")
+        assert error.value.action["url"] == "https://login.tailscale.com/f/funnel?node=abc"
+        assert not error.value.repeated and time.monotonic() - started < 1
+        background.stop(background.find(8080)[0])
+        assert [path.name for path in store.directory().iterdir()] == [".lock"]
 
 
 def test_wait_for_user(programs, tmp_path):
@@ -377,11 +405,27 @@ def test_nobody_opens_the_link(programs, monkeypatch, run_worker):
     programs.install("cloudflared", CLOUDFLARED)
     monkeypatch.setattr(
         "flaredantic.FlareTunnel._prepare",
-        lambda tunnel: (tunnel._ask_user("login", "Log in", "https://login.example"), tunnel._stop_event.wait(10))
+        lambda tunnel: (tunnel._ask_user("login", "Login required", "https://login.example"), tunnel._stop_event.wait(10))
     )
     run_worker("app", {})
     assert wait_for(lambda: store.load("app").status == "failed")
     assert store.load("app").error["code"] == "action_timeout"
+
+
+def test_every_link_gets_its_time(programs, monkeypatch, run_worker):
+    monkeypatch.setattr(worker, "ACTION_TIMEOUT", 1)
+
+    def ask(tunnel):
+        tunnel.binary_path = programs.install("cloudflared", CLOUDFLARED)
+        for step in range(4):  # Each of them is done in time
+            tunnel._ask_user("login", "Login required", f"https://login.example/{step}")
+            time.sleep(0.5)
+        tunnel._user_is_done()
+
+    monkeypatch.setattr("flaredantic.FlareTunnel._prepare", ask)
+    run_worker("app", {})
+    assert wait_for(lambda: store.load("app").status in ("running", "failed"))
+    assert store.load("app").error is None
 
 
 def test_unexpected_error(monkeypatch, run_worker):

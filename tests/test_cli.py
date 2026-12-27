@@ -14,10 +14,13 @@ import pytest
 
 import flaredantic
 from conftest import is_running, wait_for
-from fakes import BORE, CLOUDFLARED, CLOUDFLARED_CONNECTED, CLOUDFLARED_URL, CLOUDFLARED_URL_LINES, DEVTUNNEL
+from fakes import (
+    BORE, CLOUDFLARED, CLOUDFLARED_CONNECTED, CLOUDFLARED_URL, CLOUDFLARED_URL_LINES, DEVTUNNEL, TAILSCALE, TAILSCALED
+)
 from flaredantic import background, cli
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="there are no such signals on Windows")
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="only on Linux there is a private Tailscale")
 
 FLARE = [sys.executable, "-m", "flaredantic"]
 # Serveo is asked whether it is up, which is not what is tested here
@@ -74,12 +77,34 @@ class Running:
         return code
 
 
+class RunningOnTerminal(Running):
+    """
+    The same for someone at a terminal, or an agent that uses one
+    """
+    def __init__(self, *args, **options):
+        import pty
+        self._terminal, end = pty.openpty()
+        super().__init__(*args, stdout=end, **options)
+        os.close(end)
+
+    def _read(self):
+        try:
+            while True:
+                data = os.read(self._terminal, 1000)
+                if not data:
+                    break
+                self.output += data.decode().replace("\r\n", "\n")
+        except OSError:
+            pass  # Its end, on Linux
+        os.close(self._terminal)
+
+
 @pytest.fixture
 def running():
     started = []
 
-    def start(*args, **options):
-        started.append(Running(*args, **options))
+    def start(*args, on_terminal=False, **options):
+        started.append((RunningOnTerminal if on_terminal else Running)(*args, **options))
         return started[-1]
 
     yield start
@@ -191,21 +216,41 @@ def test_start_failure(programs):
     assert flare("stop", 8080).stdout == "cloudflare-8080 was not running any more\n"
 
 
+LOGIN_REQUEST = """\
+Login required. Open this link in a browser and enter the code ABCD-1234:
+
+  https://github.com/login/device
+
+Once the user has done that, run this again. It prints the public URL, or the link for the next step:
+
+  flare start 8080 --provider microsoft --ttl 86400
+"""
+
+
 def test_start_that_needs_a_login(programs, tmp_path):
     programs.install("devtunnel", DEVTUNNEL)
     result = flare("start", 8080, "--provider", "microsoft", "--ttl", "1d")
-    assert (result.returncode, result.stdout) == (4, "")
-    assert result.stderr == (
-        "Login required: https://github.com/login/device - Code: ABCD-1234\n"
-        "Once the user has done that, run the same command again to get the URL\n"
-    )
+    assert (result.returncode, result.stdout, result.stderr) == (4, "", LOGIN_REQUEST)
+    again = flare("start", 8080, "--tunnel", "microsoft", "--ttl", "1d", "-t", 1)
+    assert (again.returncode, again.stderr) == (4, f"Still to do: {LOGIN_REQUEST}")
+
     tunnel = flare_json("start", 8080, "--provider", "microsoft", "-t", 1, exit_code=4)
     assert tunnel["status"] == "action_required"
-    assert tunnel["action"]["url"] == "https://github.com/login/device" and tunnel["action"]["code"] == "ABCD-1234"
-    assert "run the same command again" in tunnel["hint"]
+    assert tunnel["action"] == {
+        "type": "login", "title": "Login required", "url": "https://github.com/login/device", "code": "ABCD-1234",
+        "message": "Login required: https://github.com/login/device - Code: ABCD-1234"
+    }
+    assert tunnel["hint"].startswith("The user has not done that yet. Once the user has done that, run this again.")
+    assert tunnel["hint"].endswith(": flare start 8080 --provider microsoft --json")
     status = flare("status", 8080)
     assert status.returncode == 4
-    assert status.stdout.count("Login required") == 1
+    assert (
+        "to do:      Login required, open the link in a browser\n"
+        "link:       https://github.com/login/device\n"
+        "code:       ABCD-1234\n"
+    ) in status.stdout
+    waiting = "microsoft-8080 waits for a link to be opened, see flare status microsoft-8080\n"
+    assert flare("list").stderr == waiting
 
     (tmp_path / "programs.log.login").touch()
     result = flare("start", 8080, "--provider", "microsoft", "--ttl", "1d")
@@ -221,24 +266,64 @@ def test_start_verbose(programs, web_server):
     assert "[DEBUG]" not in flare("start", web_server, "--verbose").stderr, "that has happened long ago"
 
 
+@linux_only
+def test_start_with_several_steps(programs, home, tmp_path):
+    programs.install("tailscale", TAILSCALE, home / "tailscale")
+    programs.install("tailscaled", TAILSCALED, home / "tailscale")
+    (tmp_path / "programs.log.cert").touch()
+    command = ["start", 8080, "--provider", "tailscale", "-o", "hostname=my-app"]
+    for title, link, file in (
+        ("Login required", "https://login.tailscale.com/a/abc123", "login"),
+        ("Enable Tailscale Funnel", "https://login.tailscale.com/f/funnel?node=abc", "funnel")
+    ):
+        result = flare(*command)
+        assert result.returncode == 4
+        assert result.stderr.startswith(f"{title}. Open this link in a browser:\n\n  {link}\n\n")
+        assert result.stderr.endswith("\n\n  flare start 8080 --provider tailscale -o hostname=my-app\n")
+        (tmp_path / f"programs.log.{file}").touch()
+    assert flare(*command).stdout == "https://flaredantic.tail1234.ts.net\n"
+
+
 @posix_only
-def test_start_on_a_terminal(programs, tmp_path):
-    import pty
+def test_start_on_a_terminal(programs, running):
+    # An agent can't show the link to the user as long as the command is running
     programs.install("devtunnel", DEVTUNNEL)
-    terminal, end = pty.openpty()
-    process = subprocess.Popen(
-        [*FLARE, "start", "8080", "--provider", "microsoft"], stdout=subprocess.PIPE, stderr=end, encoding="utf-8"
-    )
-    os.close(end)
-    shown = ""
-    while "Waiting" not in shown:
-        shown += os.read(terminal, 1000).decode()
-    assert "Login required: https://github.com/login/device - Code: ABCD-1234\r\n" in shown
-    assert process.poll() is None
+    command = running("start", 8080, "--provider", "microsoft", "--ttl", "1d", on_terminal=True)
+    assert command.end() == 4
+    assert command.output.endswith(LOGIN_REQUEST) and "Waiting" not in command.output
+
+
+@posix_only
+def test_start_and_wait_on_a_terminal(programs, tmp_path, running):
+    programs.install("devtunnel", DEVTUNNEL)
+    command = running("start", 8080, "--provider", "microsoft", "--wait", on_terminal=True)
+    command.wait_for("Waiting until that is done...")
+    assert "Login required. Open this link in a browser and enter the code ABCD-1234:\n\n  https://github" in command.output
     (tmp_path / "programs.log.login").touch()
-    assert process.communicate(timeout=20)[0] == "https://abc123-8080.euw.devtunnels.ms\n"
-    assert process.returncode == 0
-    os.close(terminal)
+    assert command.end() == 0
+    after = command.output.partition("Waiting until that is done...")[2]
+    assert "https://abc123-8080.euw.devtunnels.ms\n" in after and "Login required" not in after
+
+
+def test_start_and_wait(programs, tmp_path, running):
+    programs.install("devtunnel", DEVTUNNEL)
+    command = running("start", 8080, "--provider", "microsoft", "--wait", "--json")
+    command.wait_for("https://github.com/login/device\n")
+    assert "Waiting" not in command.output
+    (tmp_path / "programs.log.login").touch()
+    assert command.end() == 0
+    assert json.loads(command.output.splitlines()[-1])["url"] == "https://abc123-8080.euw.devtunnels.ms"
+
+
+def test_command_to_repeat():
+    args = cli._create_parser().parse_args([
+        "start", "8080", "--tunnel", "tailscale", "--name", "app", "-o", "auth-key=tskey-1", "-o", "bin_dir=/my dir", "--json"
+    ])
+    command = cli._command_to_repeat(args, background.BackgroundTunnel("app", "tailscale", "http", 8080))
+    assert command.startswith("flare start 8080 --provider tailscale --name app -o ")
+    assert "tskey-1" not in command
+    if sys.platform != "win32":
+        assert command.endswith("-o 'bin_dir=/my dir' --json")
 
 
 @posix_only

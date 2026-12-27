@@ -40,8 +40,8 @@ class BackgroundTunnel:
         status: starting, action_required, running, failed or expired
         url: The public URL (host:port for tcp and tls), while it is running
         message: What it is doing, while it is starting
-        action: What someone has to do, for action_required: type, message, url and
-            maybe a code
+        action: What someone has to do, for action_required: type, title, message, url
+            and maybe a code
         error: Why it isn't running any more, for failed: code, message and maybe a hint
         warnings: What to know about it, while it is running
         ttl: Seconds after which it stops by itself, from when it is running
@@ -155,8 +155,27 @@ def save(tunnel: BackgroundTunnel) -> None:
     _retry(lambda: os.replace(part, path))
 
 
+def mark_action(tunnel: BackgroundTunnel) -> None:
+    """
+    Note that someone was told what to do for this tunnel. That has a file of its own, as
+    only the process of the tunnel writes to the other one.
+    """
+    _action_path(tunnel.name).write_text(json.dumps([tunnel.started_at, tunnel.action]), encoding="utf-8")
+
+
+def is_action_marked(tunnel: BackgroundTunnel) -> bool:
+    """
+    Whether someone was told already what is to do now
+    """
+    try:
+        marked = json.loads(_action_path(tunnel.name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return marked == [tunnel.started_at, tunnel.action]
+
+
 def delete(name: str) -> None:
-    for path in (_path(name), log_path(name)):
+    for path in (_path(name), log_path(name), _action_path(name)):
         try:
             _retry(path.unlink)
         except FileNotFoundError:
@@ -174,6 +193,10 @@ def prune(max_age: float) -> None:
 
 def _path(name: str) -> Path:
     return directory() / f"{name}.json"
+
+
+def _action_path(name: str) -> Path:
+    return directory() / f"{name}.action"
 
 
 def _read(name: str) -> Optional[BackgroundTunnel]:
