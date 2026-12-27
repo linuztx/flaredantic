@@ -2,6 +2,7 @@
 What is known about background tunnels: a file for each in ~/.flaredantic/tunnels, that
 the process running the tunnel keeps up to date
 """
+import calendar
 import json
 import os
 import time
@@ -19,6 +20,8 @@ ACTION_REQUIRED = "action_required"  # Waits for someone to open a link
 RUNNING = "running"
 FAILED = "failed"
 EXPIRED = "expired"  # Its time to live was over
+
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 T = TypeVar("T")
 
@@ -41,8 +44,9 @@ class BackgroundTunnel:
             maybe a code
         error: Why it isn't running any more, for failed: code, message and maybe a hint
         warnings: What to know about it, while it is running
+        ttl: Seconds after which it stops by itself, from when it is running
         started_at: When it was started (UTC)
-        expires_at: When it will stop by itself (UTC)
+        expires_at: When it will end, because of its ttl or a time limit of the provider (UTC)
         reused: From start(): whether it had been started before
         worker: The process that runs it, see worker.py
         children: The processes of the tunnel program
@@ -58,6 +62,7 @@ class BackgroundTunnel:
     action: Optional[Dict[str, Any]] = None
     error: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
+    ttl: Optional[float] = None
     started_at: str = ""
     expires_at: Optional[str] = None
     reused: bool = False
@@ -85,7 +90,14 @@ def timestamp(seconds: Optional[float] = None) -> str:
     """
     Format a time (default: now) for BackgroundTunnel
     """
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+    return time.strftime(TIME_FORMAT, time.gmtime(seconds))
+
+
+def seconds_until(timestamp: str) -> float:
+    """
+    Get how far away a time of BackgroundTunnel is
+    """
+    return calendar.timegm(time.strptime(timestamp, TIME_FORMAT)) - time.time()
 
 
 def directory() -> Path:

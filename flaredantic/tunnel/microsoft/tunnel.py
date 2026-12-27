@@ -21,7 +21,7 @@ class MicrosoftTunnel(BaseTunnel):
     program = "devtunnel"
     protocols = ("http", "https")
     needs_login = True
-    notes = "the URL stays the same"
+    notes = "with a GitHub account, the URL stays the same"
     config_class = MicrosoftConfig
     error_class = MicrosoftTunnelError
 

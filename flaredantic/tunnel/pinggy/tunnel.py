@@ -8,7 +8,7 @@ from .config import PinggyConfig
 # Tunnels have been seen on several domains: a.pinggy.link, run.pinggy-free.link,
 # a.free.pinggy.online, ... Pinggy's own pages, which it links to as well, are on pinggy.io.
 ADDRESS = re.compile(r"\b(?:(\w+)://)?((?:[\w-]+\.)+pinggy[\w-]*\.(?!io\b)[a-z]+)(?::(\d+))?")
-TIME_LIMIT = re.compile(r"tunnel will expire in (\d+ \w+)")
+TIME_LIMIT = re.compile(r"tunnel will expire in (\d+) minutes")
 
 
 class PinggyTunnel(SSHTunnel):
@@ -38,7 +38,8 @@ class PinggyTunnel(SSHTunnel):
     def _parse_line(self, line: str) -> Optional[str]:
         limit = TIME_LIMIT.search(line)
         if limit:
-            self._warn(f"Pinggy will close this tunnel in {limit.group(1)}, those of a Pro account stay open")
+            self.time_limit = int(limit.group(1)) * 60
+            self._warn(f"Pinggy will close this tunnel in {limit.group(1)} minutes, those of a Pro account stay open")
         match = ADDRESS.search(line)
         if not match:
             return None

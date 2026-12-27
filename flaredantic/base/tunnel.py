@@ -90,6 +90,8 @@ class BaseTunnel(ABC):
         self.pending_action: Optional[Dict[str, Any]] = None
         # What the user should know about the running tunnel
         self.warnings: List[str] = []
+        # Seconds after which the provider will close it, if it has said so
+        self.time_limit: Optional[float] = None
         # Why the tunnel stopped, if it did so by itself
         self.failure: Optional[str] = None
         # Called after any of the above, or the running processes, changed
@@ -200,6 +202,7 @@ class BaseTunnel(ABC):
             self._stop_event.clear()
             self.failure = None
             self.warnings = []
+            self.time_limit = None
             self._hint = None
             try:
                 url = self._open()

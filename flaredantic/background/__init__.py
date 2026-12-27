@@ -90,6 +90,7 @@ def start(
     tunnel_class = get_provider(provider, protocol)
     config = tunnel_class.check_config(dict(options, port=port, **({"protocol": protocol} if protocol else {})))
     wanted = _describe(tunnel_class, config, name)
+    wanted.ttl = ttl
 
     def is_wanted(tunnel: BackgroundTunnel) -> bool:
         return (
@@ -110,7 +111,7 @@ def start(
                     code="name_in_use",
                     hint=f"Stop it first (flare stop {wanted.name}), or start another one with --name"
                 )
-            _launch(wanted, config, ttl)
+            _launch(wanted, config)
     try:
         tunnel = _wait_until_running(existing or wanted, bool(existing), config.timeout, wait_for_user, on_progress)
     except KeyboardInterrupt:
@@ -203,7 +204,7 @@ def _to_json(config: BaseConfig) -> Dict[str, Any]:
     return {key: str(value) if isinstance(value, Path) else value for key, value in asdict(config).items()}
 
 
-def _launch(tunnel: BackgroundTunnel, config: BaseConfig, ttl: Optional[float]) -> None:
+def _launch(tunnel: BackgroundTunnel, config: BaseConfig) -> None:
     """
     Start the process that runs the tunnel, see worker.py
     """
@@ -225,7 +226,7 @@ def _launch(tunnel: BackgroundTunnel, config: BaseConfig, ttl: Optional[float]) 
     assert process.stdin is not None
     try:
         with process.stdin:
-            process.stdin.write(json.dumps({"config": _to_json(config), "ttl": ttl}).encode())
+            process.stdin.write(json.dumps(_to_json(config)).encode())
     except OSError:
         pass  # It has exited already, which will be noticed
     # In case it ends before this program does, someone has to take note of its exit code

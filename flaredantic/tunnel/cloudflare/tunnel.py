@@ -21,7 +21,7 @@ NAME_SERVER = "kevin.ns.cloudflare.com"
 
 # Seconds to wait until the name of a new tunnel exists at most, and if that can't be seen
 NAME_TIMEOUT = 30
-USUAL_NAME_DELAY = 5
+USUAL_NAME_DELAY = 10
 
 # cloudflared's settings. A file of our own, as with the user's (~/.cloudflared/config.yml)
 # it would publish the services in there instead of the port it is given here.
@@ -42,6 +42,7 @@ class FlareTunnel(BaseTunnel):
     label = "Cloudflare tunnel"
     program = "cloudflared"
     protocols = ("http", "https")
+    notes = "no time limit, but no event streams (SSE)"
     reason_lines = 1  # It repeats the error that made it give up
     config_class = FlareConfig
     error_class = CloudflaredTunnelError
@@ -118,7 +119,9 @@ class FlareTunnel(BaseTunnel):
         # that must not be asked for the new name too early either.
         if not name_exists(DOMAIN, NAME_SERVER):
             self.logger.debug(f"Can't see whether {name} exists, waiting {USUAL_NAME_DELAY}s for it")
-            self._stop_event.wait(USUAL_NAME_DELAY)
+            if not self._stop_event.wait(USUAL_NAME_DELAY):
+                self._warn("Could not check from this network whether the URL works yet. If it doesn't, wait a "
+                           "minute before you try again.")
             return
         started = time.monotonic()
         while not name_exists(name, NAME_SERVER):

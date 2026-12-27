@@ -123,7 +123,7 @@ def test_cloudflare_name_that_can_not_be_seen(programs, name_server, monkeypatch
     started = time.monotonic()
     with FlareTunnel({"port": 8080}) as tunnel:
         assert time.monotonic() - started >= 0.5
-        assert tunnel.warnings == []
+        assert "Could not check from this network" in tunnel.warnings[0]
     assert name_server.asked == ["trycloudflare.com"]
 
 

@@ -35,7 +35,7 @@ class TailscaleTunnel(BaseTunnel):
     program = "tailscale funnel"
     protocols = ("http", "https")
     needs_login = True
-    notes = "the URL stays the same"
+    notes = "with a Tailscale account, the URL stays the same"
     config_class = TailscaleConfig
     error_class = TailscaleTunnelError
 

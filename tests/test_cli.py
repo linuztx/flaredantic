@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -111,6 +112,24 @@ def test_start(programs, web_server):
     assert len(programs.calls()) == 1
 
 
+def test_start_with_ttl(programs, web_server):
+    programs.install("cloudflared", CLOUDFLARED)
+    for state in ("Running", "Already running"):
+        result = flare("start", web_server, "--ttl", "2h")
+        assert result.stderr == f"{state} in the background, ends in 2h. To stop it: flare stop cloudflare-{web_server}\n"
+    assert flare("list").stdout.splitlines()[1].split()[-1] == "2h"
+    expires_at = flare_json("list")["tunnels"][0]["expires_at"]
+    assert f"ends:       in 2h ({expires_at})\n" in flare("status", web_server).stdout
+
+
+@pytest.mark.parametrize("seconds, text", [
+    (-5, "0s"), (45, "45s"), (90, "90s"), (5 * 60 - 2, "5m"), (3600, "1h"), (2 * 3600 + 300, "2h5m"),
+    (24 * 3600, "1d"), (26 * 3600 + 60, "1d2h1m")
+])
+def test_time_until(seconds, text):
+    assert cli._time_until(background.store.timestamp(time.time() + seconds + 0.5)) == text
+
+
 def test_start_json(programs, web_server):
     programs.install("cloudflared", CLOUDFLARED)
     tunnel = flare_json("start", web_server, "--ttl", "1h30m", "--name", "app")
@@ -127,11 +146,13 @@ def test_start_without_a_server(programs):
     programs.install("cloudflared", CLOUDFLARED)
     with socket.create_server(("127.0.0.1", 0)) as server:
         port = server.getsockname()[1]
-    warning = f"Nothing is listening on port {port} yet, visitors get an error until something is"
+    warning = f"Nothing is listening on port {port}, visitors get an error until something is"
     result = flare("start", port)
     assert result.returncode == 0
     assert f"Warning: {warning}\n" in result.stderr
     assert flare_json("start", port)["warnings"] == [warning]
+    assert f"warning:    {warning}\n" in flare("status", port).stdout
+    assert flare_json("status", port)["tunnels"][0]["warnings"] == [warning]
 
 
 def test_start_tcp_leaves_the_server_alone(programs):
@@ -170,21 +191,24 @@ def test_start_failure(programs):
 
 def test_start_that_needs_a_login(programs, tmp_path):
     programs.install("devtunnel", DEVTUNNEL)
-    result = flare("start", 8080, "--provider", "microsoft")
+    result = flare("start", 8080, "--provider", "microsoft", "--ttl", "1d")
     assert (result.returncode, result.stdout) == (4, "")
     assert result.stderr == (
         "Login required: https://github.com/login/device - Code: ABCD-1234\n"
-        "Once the user has opened the link, run the same command again to get the URL\n"
+        "Once the user has done that, run the same command again to get the URL\n"
     )
     tunnel = flare_json("start", 8080, "--provider", "microsoft", "-t", 1, exit_code=4)
     assert tunnel["status"] == "action_required"
     assert tunnel["action"]["url"] == "https://github.com/login/device" and tunnel["action"]["code"] == "ABCD-1234"
     assert "run the same command again" in tunnel["hint"]
-    assert flare("status", 8080).returncode == 4
+    status = flare("status", 8080)
+    assert status.returncode == 4
+    assert status.stdout.count("Login required") == 1
 
     (tmp_path / "programs.log.login").touch()
-    result = flare("start", 8080, "--provider", "microsoft")
+    result = flare("start", 8080, "--provider", "microsoft", "--ttl", "1d")
     assert (result.returncode, result.stdout) == (0, "https://abc123-8080.euw.devtunnels.ms\n")
+    assert "in the background, ends in 1d." in result.stderr and "--ttl" not in result.stderr
 
 
 def test_start_verbose(programs, web_server):
@@ -280,7 +304,7 @@ def test_logs(programs):
 
 def test_providers():
     lines = flare("providers").stdout.splitlines()
-    assert lines[1].split() == ["cloudflare", "http,", "https", "no"]
+    assert lines[1].split()[:5] == ["cloudflare", "http,", "https", "no", "no"]  # No login, "no time limit"
     providers = {provider["name"]: provider for provider in flare_json("providers")["providers"]}
     assert [line.split()[0] for line in lines[1:]] == list(providers)
     assert providers["bore"] == {

@@ -47,8 +47,8 @@ exit codes:
 """
 
 START_DESCRIPTION = """\
-Start a tunnel in the background and print its URL, as soon as it can be used. If there is
-one for the port already, print that. The tunnel runs until flare stop.
+Start a tunnel in the background and print its URL, as soon as it can be used. If what you
+ask for is running already, print the URL of that. The tunnel runs until flare stop.
 """
 
 START_EPILOG = """\
@@ -153,7 +153,7 @@ def _start(args: argparse.Namespace) -> int:
         )
     except ActionRequiredError as e:
         assert progress.tunnel
-        hint = "Once the user has opened the link, run the same command again to get the URL"
+        hint = "Once the user has done that, run the same command again to get the URL"
         if args.json:
             _print_json(dict(_to_dict(progress.tunnel), hint=hint))
         else:
@@ -166,7 +166,7 @@ def _start(args: argparse.Namespace) -> int:
     finally:
         progress.clear()
 
-    if args.ttl and tunnel.reused:
+    if args.ttl and args.ttl != tunnel.ttl:
         tunnel.warnings.append("The tunnel was running already, --ttl only has an effect on a new one")
     tunnel.warnings += _check_local_server(tunnel.port, tunnel.protocol)
     if args.json:
@@ -176,8 +176,8 @@ def _start(args: argparse.Namespace) -> int:
     for warning in tunnel.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
     state = "Already running" if tunnel.reused else "Running"
-    until = f" until {tunnel.expires_at}" if tunnel.expires_at else ""
-    print(f"{state} in the background{until}. To stop it: flare stop {tunnel.name}", file=sys.stderr)
+    end = f", ends in {_time_until(tunnel.expires_at)}" if tunnel.expires_at else ""
+    print(f"{state} in the background{end}. To stop it: flare stop {tunnel.name}", file=sys.stderr)
     return EXIT_OK
 
 
@@ -263,9 +263,11 @@ def _list(args: argparse.Namespace) -> int:
     if args.json:
         _print_json({"tunnels": [_to_dict(tunnel) for tunnel in tunnels]})
     elif tunnels:
-        _print_table(["NAME", "PORT", "STATUS", "URL", "EXPIRES"], [
-            [tunnel.name, str(tunnel.port), tunnel.status, tunnel.url or "-", tunnel.expires_at or "-"]
-            for tunnel in tunnels
+        _print_table(["NAME", "PORT", "STATUS", "URL", "ENDS IN"], [
+            [
+                tunnel.name, str(tunnel.port), tunnel.status, tunnel.url or "-",
+                _time_until(tunnel.expires_at) if tunnel.expires_at else "-"
+            ] for tunnel in tunnels
         ])
     else:
         print("No tunnels are running", file=sys.stderr)
@@ -274,10 +276,14 @@ def _list(args: argparse.Namespace) -> int:
 
 def _status(args: argparse.Namespace) -> int:
     tunnels = _find(args.target)
+    for tunnel in tunnels:
+        if tunnel.status == store.RUNNING:
+            tunnel.warnings += _check_local_server(tunnel.port, tunnel.protocol)
     if args.json:
         _print_json({"tunnels": [_to_dict(tunnel) for tunnel in tunnels]})
     else:
         for tunnel in tunnels:
+            ends = tunnel.expires_at and tunnel.is_active and f"in {_time_until(tunnel.expires_at)}"
             details = {
                 "name": tunnel.name,
                 "status": tunnel.status,
@@ -285,8 +291,8 @@ def _status(args: argparse.Namespace) -> int:
                 "local port": f"{tunnel.port} ({tunnel.protocol})",
                 "provider": tunnel.provider,
                 "started": tunnel.started_at,
-                "expires": tunnel.expires_at,
-                "progress": tunnel.message,
+                "ends": ends and f"{ends} ({tunnel.expires_at})",
+                "progress": not tunnel.action and tunnel.message,
                 "to do": tunnel.action and tunnel.action["message"],
                 "error": tunnel.error and tunnel.error["message"],
                 "warning": " ".join(tunnel.warnings)
@@ -381,7 +387,10 @@ def _create_parser() -> argparse.ArgumentParser:
     add_json(start)
 
     stop = add_command("stop", _stop, "stop tunnels")
-    stop.add_argument("targets", nargs="*", metavar="TARGET", help="name, port or URL of a tunnel")
+    stop.add_argument(
+        "targets", nargs="*", metavar="TARGET",
+        help="name, port or URL of a tunnel. The port stops all tunnels to it."
+    )
     stop.add_argument("-a", "--all", action="store_true", help="stop all of them")
     add_json(stop)
 
@@ -406,7 +415,8 @@ def _create_parser() -> argparse.ArgumentParser:
 def _add_common_options(parser: Any, **options: Any) -> None:
     timeout: Dict[str, Any] = dict({"default": 30}, **options)
     parser.add_argument(
-        "-t", "--timeout", type=int, metavar="SECONDS", help="how long starting may take (default: 30)", **timeout
+        "-t", "--timeout", type=int, metavar="SECONDS",
+        help="how long starting may take, without downloads (default: 30)", **timeout
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="show detailed progress", **options)
 
@@ -542,8 +552,21 @@ def _check_local_server(port: int, protocol: str) -> List[str]:
         try:
             socket.create_connection(("localhost", port), timeout=0.5).close()
         except OSError:
-            return [f"Nothing is listening on port {port} yet, visitors get an error until something is"]
+            return [f"Nothing is listening on port {port}, visitors get an error until something is"]
     return []
+
+
+def _time_until(timestamp: str) -> str:
+    """
+    Get how far away a time is, e.g. 2h5m. Unlike the time itself, that is the same for
+    everyone who may read it.
+    """
+    seconds = max(round(store.seconds_until(timestamp)), 0)
+    if seconds <= 90:
+        return f"{seconds}s"
+    minutes = round(seconds / 60)
+    parts = ((minutes // (24 * 60), "d"), (minutes // 60 % 24, "h"), (minutes % 60, "m"))
+    return "".join(f"{number}{unit}" for number, unit in parts if number)
 
 
 def _to_dict(tunnel: BackgroundTunnel) -> Dict[str, Any]:

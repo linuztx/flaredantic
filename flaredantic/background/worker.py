@@ -1,9 +1,9 @@
 """
 The process that runs a background tunnel: python -m flaredantic.background.worker NAME
 
-It is started by start() of this package, which writes {"config": ..., "ttl": ...} to its
-input. From then on it keeps the file of the tunnel (see store.py) up to date. SIGTERM
-stops the tunnel.
+It is started by start() of this package, which writes the configuration of the provider
+to its input. From then on it keeps the file of the tunnel (see store.py) up to date.
+SIGTERM stops the tunnel.
 """
 import json
 import logging
@@ -34,17 +34,15 @@ class Worker:
     """
     Runs a tunnel and writes down how it is doing
     """
-    def __init__(self, record: store.BackgroundTunnel, ttl: Optional[float]) -> None:
+    def __init__(self, record: store.BackgroundTunnel) -> None:
         """
         Args:
             record: The tunnel as it is stored
-            ttl: Seconds to keep it open, None for as long as it runs
         """
         self.record = record
-        self.ttl = ttl
         self.tunnel: Optional[BaseTunnel] = None
         self._activity = ""
-        self._expires: Optional[float] = None
+        self._running_since: Optional[float] = None
         self._lock = threading.Lock()  # Protects the record
         self._closing = False
         self._action_timer: Optional[threading.Timer] = None
@@ -85,8 +83,10 @@ class Worker:
         Wait for the tunnel to end, returns False if its time to live is over before that
         """
         while True:
-            # By the clock, as timers stand still while a computer sleeps
-            remaining = self._expires - time.time() if self._expires else 60
+            remaining = 60.0
+            if self.record.ttl and self._running_since:
+                # By the clock, as timers stand still while a computer sleeps
+                remaining = self._running_since + self.record.ttl - time.time()
             if remaining <= 0:
                 return False
             if tunnel.wait(min(remaining, 60)):
@@ -119,9 +119,10 @@ class Worker:
             record.children = [ProcessRef.of(process.pid) for process in tunnel.processes]
             if record.url:
                 record.status, record.message = store.RUNNING, ""
-                if self.ttl and not self._expires:
-                    self._expires = time.time() + self.ttl
-                    record.expires_at = store.timestamp(self._expires)
+                self._running_since = self._running_since or time.time()
+                limits = [limit for limit in (record.ttl, tunnel.time_limit) if limit]
+                if limits:
+                    record.expires_at = store.timestamp(self._running_since + min(limits))
             else:
                 record.status = store.ACTION_REQUIRED if record.action else store.STARTING
                 record.message = message or record.message
@@ -178,7 +179,7 @@ def main() -> None:
         if hasattr(signal, signal_name):
             signal.signal(getattr(signal, signal_name), _exit)
 
-    spec = json.load(sys.stdin)  # Comes after the file of the tunnel has been written
+    config = json.load(sys.stdin)  # Comes after the file of the tunnel has been written
     record = store.load(name)
     if record is None:
         sys.exit(f"There is no tunnel {name}")
@@ -187,7 +188,7 @@ def main() -> None:
 
     BaseDownloader.show_progress = False
     setup_logger().handlers[:] = [LogHandler(str(store.log_path(name)))]
-    Worker(record, spec["ttl"]).run(dict(spec["config"], verbose=True))
+    Worker(record).run(dict(config, verbose=True))
 
 
 if __name__ == "__main__":

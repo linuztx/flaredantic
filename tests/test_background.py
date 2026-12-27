@@ -164,6 +164,17 @@ def test_time_to_live(programs):
     assert not background.start(8080).reused
 
 
+@pytest.mark.parametrize("ttl, expected", [(None, 3600), (60, 60), (3 * 3600, 3600)])
+def test_time_limit_of_the_provider(programs, ttl, expected):
+    programs.install("ssh-keygen", "", programs.path)
+    programs.install("ssh", """
+say("Your tunnel will expire in 60 minutes.", "https://ab-1-2.run.pinggy-free.link")
+run_until_stopped()
+""", programs.path)
+    tunnel = background.start(8080, "pinggy", ttl=ttl)
+    assert expected - 30 < store.seconds_until(tunnel.expires_at) <= expected
+
+
 def test_failure(programs):
     programs.install("cloudflared", "say('no luck today')\nsys.exit(1)")
     with pytest.raises(TunnelError, match="^cloudflared exited with code 1: no luck today$"):
@@ -346,10 +357,10 @@ def run_worker(monkeypatch):
 
     store.directory().mkdir(parents=True)
 
-    def run(name, config, ttl=None):
+    def run(name, config):
         record = store.BackgroundTunnel(name, "cloudflare", "http", 8080, worker=store.ProcessRef.of(os.getpid()))
         store.save(record)
-        runner = worker.Worker(record, ttl)
+        runner = worker.Worker(record)
         threads.append((runner, threading.Thread(target=runner.run, args=(dict(config, port=8080),))))
         threads[-1][1].start()
         return runner
