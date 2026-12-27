@@ -15,9 +15,9 @@ CONNECTED = re.compile(r"Registered tunnel connection|Connection \S+ registered"
 LOG_PREFIX = re.compile(r"^\S+Z ([A-Z]{3}) ")
 
 # A resolver that doesn't remember that one of Cloudflare's names did not exist yet, and
-# how many seconds to wait until it knows the name of a new tunnel. It takes 2 to 5.
+# how many seconds to wait until it knows the name of a new tunnel. It takes 2 to 8.
 RESOLVER_URL = "https://cloudflare-dns.com/dns-query"
-NAME_TIMEOUT = 15
+NAME_TIMEOUT = 30
 
 # cloudflared's settings. A file of our own, as with the user's (~/.cloudflared/config.yml)
 # it would publish the services in there instead of the port it is given here.

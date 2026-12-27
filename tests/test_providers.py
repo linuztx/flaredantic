@@ -177,7 +177,10 @@ def ssh_args(programs):
     args = programs.calls("ssh")[0]["args"]
     start = next(index for index in range(1, len(args), 1) if not args[index].startswith("-") and args[index - 1] not in
                  ("-p", "-R", "-o", "-i"))
-    return args[start:], args[args.index("-p") + 1], args[args.index("-R") + 1]
+    forward = args[args.index("-R") + 1]
+    if sys.platform == "win32":
+        forward = forward.replace(":127.0.0.1:", ":localhost:")  # See SSHTunnel._local_host()
+    return args[start:], args[args.index("-p") + 1], forward
 
 
 @pytest.fixture

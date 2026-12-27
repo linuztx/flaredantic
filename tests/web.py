@@ -10,14 +10,22 @@ import uuid
 
 class Site:
     """
-    A web server whose page is a secret that only it knows
+    A web server whose page is a secret that only it knows. /events sends it as an event,
+    and leaves the connection open like event streams do.
     """
     def __init__(self, address="127.0.0.1", certificate=None):
         self.secret = secret = uuid.uuid4().hex
+        self._closing = closing = threading.Event()
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 self.send_response(200)
+                if self.path == "/events":
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    self.wfile.write(f"data: {secret}\n\n".encode())
+                    closing.wait(30)
+                    return
                 self.send_header("Content-Length", str(len(secret)))
                 self.end_headers()
                 self.wfile.write(secret.encode())
@@ -40,6 +48,7 @@ class Site:
         return self
 
     def __exit__(self, *args):
+        self._closing.set()
         self._server.shutdown()
         self._server.server_close()
 

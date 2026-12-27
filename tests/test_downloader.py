@@ -94,7 +94,7 @@ FILES = {"example-1.0/README": b"read me", "example-1.0/one": b"first", "example
 
 @pytest.mark.parametrize("filename, content", [
     ("example.tgz", tgz(FILES)), ("example.tar.gz", tgz(FILES)), ("example.zip", zipped(FILES))
-])
+], ids=["tgz", "tar.gz", "zip"])
 def test_archive(server, tmp_path, events, filename, content):
     server.files[filename] = content
     path = downloader(server, tmp_path, filename, "one", "two").download()
@@ -119,7 +119,7 @@ def test_executable(server, tmp_path):
     ("example", b"half", 4, ""),
     ("example.tgz", tgz({"other": b""}), 0, "example not found in example.tgz"),
     ("example.zip", b"no archive", 0, "not a zip file"),
-])
+], ids=["missing", "incomplete", "archive without the program", "not an archive"])
 def test_failure(server, tmp_path, filename, content, missing_bytes, message):
     if content is not None:
         server.files[filename] = content

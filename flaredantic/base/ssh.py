@@ -1,9 +1,11 @@
+import socket
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, List, Optional, Sequence, Type
 
 from ..core.exceptions import SSHError
+from ..core.process import IS_WINDOWS
 from ..utils.ssh import is_ssh_installed
 from .config import BaseConfig, flaredantic_home
 from .tunnel import BaseTunnel
@@ -62,7 +64,7 @@ class SSHTunnel(BaseTunnel):
             "ssh",
             "-T",
             "-p", str(port),
-            "-R", f"{remote_port}:localhost:{self.config.port}",
+            "-R", f"{remote_port}:{self._local_host()}:{self.config.port}",
             "-o", f'UserKnownHostsFile="{known_hosts.as_posix()}"',  # Without the quotes, a space ends the path
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", "ConnectTimeout=10",
@@ -75,6 +77,20 @@ class SSHTunnel(BaseTunnel):
         # The pipe stays open and silent. At the end of its input ssh would tell the server
         # that this side is done, and a terminal's input is not for ssh to read.
         return self._spawn(cmd, secrets=secrets, stdin=subprocess.PIPE)
+
+    def _local_host(self) -> str:
+        """
+        Get the host at which ssh can reach the local server
+        """
+        if not IS_WINDOWS:
+            return "localhost"
+        # On Windows, ssh thinks it is connected to the first address of localhost even if
+        # nothing is there. That is ::1, and most servers are only at the other one.
+        try:
+            socket.create_connection(("::1", self.config.port), timeout=0.5).close()
+            return "[::1]"
+        except OSError:
+            return "127.0.0.1"
 
     def _explain(self, line: str) -> str:
         return "" if line.startswith("Warning: Permanently added") else line  # The server is new, no problem

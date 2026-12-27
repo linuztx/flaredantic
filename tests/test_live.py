@@ -85,12 +85,26 @@ def visit(url):
     return response.text
 
 
+def has_event_streams(url, secret):
+    """
+    Whether an event arrives before the end of the stream
+    """
+    try:
+        with requests.get(f"{url}/events", headers=HEADERS, stream=True, timeout=10) as response:
+            return next(response.iter_lines(chunk_size=1)).decode() == f"data: {secret}"
+    except requests.RequestException as e:
+        print(f"    no events: {e}")
+        return False
+
+
 @pytest.mark.parametrize("provider", ["cloudflare", "pinggy", "localhost.run", "serveo"])
 def test_http(site, provider):
     tunnel = open_tunnel(site.port, provider)
     assert tunnel.url.startswith("https://")
     assert eventually(lambda: visit(tunnel.url)) == site.secret
     assert background.start(site.port).url == tunnel.url
+    # The docs say that they need another provider than Cloudflare
+    assert has_event_streams(tunnel.url, site.secret) == (provider != "cloudflare")
 
 
 @pytest.mark.parametrize("provider", ["cloudflare", "pinggy"])
