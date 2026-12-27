@@ -20,6 +20,9 @@ from .config import BaseConfig
 # Color codes some programs print even when their output is not a terminal
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
+# Seconds until a program that doesn't wait for the user is started again
+TRY_AGAIN_AFTER = 5
+
 
 class _Session:
     """
@@ -159,6 +162,13 @@ class BaseTunnel(ABC):
         Last chance to come up with the URL when the time is up
         """
         return None
+
+    def _is_waiting_for_user(self) -> bool:
+        """
+        Whether the program has exited without a URL only because the user hasn't done yet
+        what it asked for. Then it is started again until that has changed.
+        """
+        return False
 
     def _finish(self, url: str) -> None:
         """
@@ -313,22 +323,27 @@ class BaseTunnel(ABC):
         if self._stop_event.is_set():
             raise self.error_class("Stopped before the tunnel was ready", code="stopped")
 
-    def _ask_user(self, action: str, message: str, url: str, **details: Any) -> None:
+    def _ask_user(self, action: str, title: str, url: str, code: Optional[str] = None) -> None:
         """
         Ask the user to open a link, which start() then waits for
 
         Args:
             action: What for, e.g. "login"
-            message: The request, for the notification
+            title: The same for the user, e.g. "Login required"
             url: The link
-            details: What else is needed, e.g. the code to enter
+            code: What to enter there, if it asks for a code
         """
-        self.pending_action = dict(type=action, message=message, url=url, **details)
+        details = {"url": url, "code": code} if code else {"url": url}
+        message = f"{title}: {url}" + (f" - Code: {code}" if code else "")
+        request = dict(type=action, title=title, message=message, **details)
+        if request == self.pending_action:
+            return  # The program was started again, see _is_waiting_for_user()
+        self.pending_action = request
         shown = message
-        for value in (url, *details.values()):
+        for value in details.values():
             shown = shown.replace(value, highlight(value))
         self.logger.info(shown)
-        self.notify(NotifyEvent.INFO, message, dict(url=url, **details))
+        self.notify(NotifyEvent.INFO, message, details)
         self._changed()
 
     def _user_is_done(self) -> None:
@@ -409,13 +424,10 @@ class BaseTunnel(ABC):
         self.logger.info(message)
         self.notify(NotifyEvent.CREATING_TUNNEL, message)
 
-        session = _Session(self._launch(), self.reason_lines)
-        with self._lock:
-            self._session = session
-            self.tunnel_process = session.process
-        threading.Thread(target=self._read_output, args=(session,), daemon=True).start()
-
-        url = self._wait_for_url(session)
+        session, url = self._run_program()
+        while not url:
+            _wait(self._stop_event, TRY_AGAIN_AFTER)
+            session, url = self._run_program()
         self._finish(url)
         with self._lock:
             self._check_not_stopped()
@@ -426,7 +438,18 @@ class BaseTunnel(ABC):
             self._ended.clear()
             return self.tunnel_url
 
-    def _wait_for_url(self, session: _Session) -> str:
+    def _run_program(self) -> Tuple[_Session, Optional[str]]:
+        """
+        Start the tunnel program and wait for the URL, None if it takes another try
+        """
+        session = _Session(self._launch(), self.reason_lines)
+        with self._lock:
+            self._session = session
+            self.tunnel_process = session.process
+        threading.Thread(target=self._read_output, args=(session,), daemon=True).start()
+        return session, self._wait_for_url(session)
+
+    def _wait_for_url(self, session: _Session) -> Optional[str]:
         timeout = self.config.timeout
         self.logger.debug(f"Waiting for tunnel URL (timeout: {timeout}s)...")
         _wait(session.news, timeout)
@@ -437,6 +460,8 @@ class BaseTunnel(ABC):
         if session.url:
             return session.url
         if session.exited:
+            if self._is_waiting_for_user():
+                return None
             raise self.error_class(self._describe_exit(session), hint=self._hint)
         url = self._on_timeout()
         if url:

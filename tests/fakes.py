@@ -24,9 +24,12 @@ time.sleep(0.1)
 run_until_stopped()
 """
 
-# Logs in once the file devtunnel.login exists
+# Logs in once the file .login exists. The IDs in the file .taken belong to someone else.
+# The real one greets only once, unless it can't remember that.
 DEVTUNNEL = """
 state_path = os.environ["FAKE_LOG"] + ".devtunnel.json"
+taken_path = os.environ["FAKE_LOG"] + ".taken"
+taken = open(taken_path).read().split() if os.path.exists(taken_path) else []
 state = {"user": False, "tunnels": {}}
 if os.path.exists(state_path):
     with open(state_path) as file:
@@ -37,11 +40,14 @@ def done(code=0):
         json.dump(state, file)
     sys.exit(code)
 
+if not state["user"]:
+    say("Welcome to dev tunnels!", "CLI version: 1.0.2214+1f0bfebb14", "", "By using the software, you agree to",
+        "  - the dev tunnels License Terms: https://aka.ms/devtunnels/tos",
+        "  - the Microsoft Privacy Statement: https://privacy.microsoft.com/privacystatement", "",
+        "Report issues on GitHub: https://aka.ms/devtunnels/issues",
+        "Use 'devtunnel --help' to see available commands or visit: https://aka.ms/devtunnels/docs", "")
 if args == ["user", "show"]:
-    if not state["user"]:
-        say("Login required.")
-        done(3)
-    say("Logged in as octocat using GitHub.")
+    say("Logged in as octocat using GitHub." if state["user"] else "Not logged in.")
 elif args[:2] == ["user", "login"]:
     say("Browse to https://github.com/login/device and enter the code: ABCD-1234")
     while not os.path.exists(os.environ["FAKE_LOG"] + ".login"):
@@ -51,6 +57,9 @@ elif args[:2] == ["user", "login"]:
 elif args[0] == "show":
     done(0 if args[1] in state["tunnels"] else 1)
 elif args[0] == "create":
+    if args[1] in taken:
+        say("Tunnel service error: Conflict with existing entity. Retry tunnel operation.")
+        done(1)
     state["tunnels"][args[1]] = {}
 elif args[0] == "port":
     ports = state["tunnels"][args[2]]
@@ -81,7 +90,9 @@ with open("tailscaled.sock", "w") as socket:
 run_until_stopped()
 """
 
-# Logs in once the file .login exists, and Funnel is enabled once .funnel exists
+# Logs in once the file .login exists, and Funnel is enabled once .funnel exists. An admin
+# has to approve the machine by creating .approved, if there is a file .approval. With the
+# file .exits it doesn't wait until Funnel is enabled, with .forbidden there isn't even a link.
 TAILSCALE = """
 flags = [arg for arg in args if arg.startswith("--")]
 command = [arg for arg in args if not arg.startswith("--")]
@@ -97,8 +108,10 @@ if "--socket=tailscaled.sock" in flags:
     except (OSError, ValueError):
         say("failed to connect to local tailscaled")
         sys.exit(1)
+needs_approval = exists(".approval") and not exists(".approved")
 if command == ["status"]:
-    say(json.dumps({"BackendState": "Running" if exists(".login") else "NeedsLogin"}))
+    state = "NeedsLogin" if not exists(".login") else "NeedsMachineAuth" if needs_approval else "Running"
+    say(json.dumps({"BackendState": state}))
 elif command == ["up"]:
     if any(flag.startswith("--authkey=") for flag in flags):
         open(files + ".login", "w").close()
@@ -106,11 +119,20 @@ elif command == ["up"]:
         say("", "To authenticate, visit:", "", "\\thttps://login.tailscale.com/a/abc123", "")
     while not exists(".login"):
         time.sleep(0.05)
+    if needs_approval:
+        say("", "To approve your machine, visit (as admin):", "", "\\thttps://login.tailscale.com/admin", "")
+    while exists(".approval") and not exists(".approved"):
+        time.sleep(0.05)
     say("Success.")
 elif command[0] == "funnel":
+    if exists(".forbidden"):
+        say("Funnel is not enabled on your tailnet.", "Only an admin can enable it.")
+        sys.exit(0)
     if not exists(".funnel"):
         say("Funnel is not enabled on your tailnet.", "To enable, visit:", "",
             "         https://login.tailscale.com/f/funnel?node=abc", "")
+        if exists(".exits"):
+            sys.exit(0)
     while not exists(".funnel"):
         time.sleep(0.05)
     say("Available on the internet:", "", "https://flaredantic.tail1234.ts.net/", "|-- proxy " + command[1], "",

@@ -23,7 +23,7 @@ SYSTEM_CLI_PATHS = {
 SOCKET_NAME = "tailscaled.sock"
 
 # Seconds to wait for Let's Encrypt to issue the HTTPS certificate
-CERT_TIMEOUT = 120
+CERT_TIMEOUT = 60
 
 
 class TailscaleTunnel(BaseTunnel):
@@ -57,6 +57,7 @@ class TailscaleTunnel(BaseTunnel):
         # (Unix socket paths are limited to about 107 bytes)
         self._cwd = str(self._home) if self._managed else None
         self._available = False
+        self._funnel_disabled = False
         self.config.bin_dir.mkdir(parents=True, exist_ok=True)
 
     def _cmd(self, *args: str) -> List[str]:
@@ -190,15 +191,22 @@ class TailscaleTunnel(BaseTunnel):
                 code="login_failed"
             )
         self._user_is_done()
+        if state != "Running":
+            self.notify(NotifyEvent.INFO, "Logged in to Tailscale")
 
     def _handle_login(self, line: str) -> bool:
         if not line.startswith("https://"):
             return False
-        self._ask_user("login", f"Login required: {line}", line)
+        if line.endswith("/admin"):
+            # Comes after the login, if the tailnet only lets in what an admin has approved
+            self._ask_user("approve_machine", "Approve this machine in the admin console of Tailscale", line)
+        else:
+            self._ask_user("login", "Login required", line)
         return True
 
     def _launch(self) -> subprocess.Popen:
         self._available = False
+        self._funnel_disabled = False
         scheme = "https+insecure" if self.protocol == "https" else "http"  # Self-signed is fine
         # Foreground mode: the Funnel config is removed again when the process exits
         return self._spawn(self._cmd("funnel", f"{scheme}://localhost:{self.config.port}"), cwd=self._cwd)
@@ -212,14 +220,13 @@ class TailscaleTunnel(BaseTunnel):
             return line.rstrip("/")
         elif line.startswith("https://"):
             # Any URL before that is where Funnel has to be enabled for the tailnet
-            self._ask_user("enable_funnel", f"Enable Tailscale Funnel: {line}", line)
+            self._funnel_disabled = True
+            self._ask_user("enable_funnel", "Enable Tailscale Funnel", line)
         return None
 
-    def _describe_exit(self, session: Any) -> str:
-        if self.pending_action:
-            link = self.pending_action["url"]
-            return f"Tailscale Funnel is not enabled for your tailnet. Enable it at {link} and try again"
-        return super()._describe_exit(session)
+    def _is_waiting_for_user(self) -> bool:
+        # Tailscale decides whether the command waits until Funnel is enabled, or exits
+        return self._funnel_disabled
 
     def _finish(self, url: str) -> None:
         if self._fetch_certificate(url):

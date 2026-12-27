@@ -348,29 +348,51 @@ def test_bore_options(programs):
         BoreTunnel({"port": 5432, "server": "secret.example"}).start()
 
 
+@pytest.fixture
+def do_when_asked(tmp_path):
+    """
+    Has someone do what the tunnel asks for, one step after the other. A step is the type
+    and URL of the request, and the file that tells the fake program that it is done.
+    """
+    def start(tunnel, *steps, delay=0):
+        def do():
+            try:
+                for kind, url, file in steps:
+                    assert wait_for(lambda: (tunnel.pending_action or {}).get("type") == kind), tunnel.pending_action
+                    actions.append(tunnel.pending_action)
+                    assert tunnel.pending_action["url"] == url
+                    time.sleep(delay)
+                    (tmp_path / f"programs.log.{file}").touch()
+            except BaseException:
+                tunnel.stop()  # Which waits for the user otherwise
+                raise
+
+        actions = []
+        threads.append(threading.Thread(target=do))
+        threads[-1].start()
+        return actions
+
+    threads = []
+    yield start
+    for thread in threads:
+        thread.join()
+
+
 # -- Microsoft --------------------------------------------------------------------------
 
-def test_microsoft(programs, events, tmp_path):
+def test_microsoft(programs, events, do_when_asked):
     programs.install("devtunnel", DEVTUNNEL)
     tunnel = MicrosoftTunnel({"port": 8080})
-
-    def log_in():
-        assert wait_for(lambda: tunnel.pending_action)
-        assert tunnel.pending_action == {
-            "type": "login",
-            "message": "Login required: https://github.com/login/device - Code: ABCD-1234",
-            "url": "https://github.com/login/device",
-            "code": "ABCD-1234"
-        }
-        (tmp_path / "programs.log.login").touch()
-
-    user = threading.Thread(target=log_in)
-    user.start()
+    actions = do_when_asked(tunnel, ("login", "https://github.com/login/device", "login"))
     with tunnel:
-        user.join()
         assert tunnel.tunnel_url == "https://abc123-8080.euw.devtunnels.ms"
         assert tunnel.pending_action is None
-    assert ("info", "Login required: https://github.com/login/device - Code: ABCD-1234") in events
+    message = "Login required: https://github.com/login/device - Code: ABCD-1234"
+    assert actions == [{
+        "type": "login", "title": "Login required", "message": message,
+        "url": "https://github.com/login/device", "code": "ABCD-1234"
+    }]
+    assert [text for _, text in events if "Log" in text] == [message, "Logged in to Microsoft Dev Tunnels"]
     assert [call["args"] for call in programs.calls()] == [
         ["user", "show"], ["user", "login", "-g", "-d"], ["user", "show"], ["show", "flaredantic"],
         ["create", "flaredantic"], ["port", "show", "flaredantic", "-p", "8080"],
@@ -400,6 +422,42 @@ def test_microsoft_https(programs, tmp_path):
     ]
 
 
+def test_microsoft_tunnel_id_of_someone_else(programs, tmp_path):
+    for name in ("login", "taken"):
+        (tmp_path / f"programs.log.{name}").write_text("flaredantic theirs")
+    programs.install("devtunnel", DEVTUNNEL)
+    for _ in range(2):
+        with MicrosoftTunnel({"port": 8080}) as tunnel:
+            assert tunnel.tunnel_url == "https://abc123-8080.euw.devtunnels.ms"
+    hosted = [call["args"][1] for call in programs.calls() if call["args"][0] == "host"]
+    assert hosted[0].startswith("flaredantic-") and hosted[0] == hosted[1], "the same one every time"
+
+    with pytest.raises(MicrosoftTunnelError, match="^Failed to create tunnel: .* Conflict with existing") as error:
+        MicrosoftTunnel({"port": 8080, "tunnel_id": "theirs"}).start()
+    assert "-o tunnel_id=ID" in error.value.hint
+
+
+@linux_only
+@pytest.mark.parametrize("variable, expected", [("HOME", ".local/share"), ("XDG_DATA_HOME", ".")])
+def test_microsoft_login_is_not_saved_in_the_project(programs, tmp_path, monkeypatch, variable, expected):
+    # Without that directory, devtunnel puts it in the current one
+    (tmp_path / "programs.log.login").touch()
+    programs.install("devtunnel", DEVTUNNEL)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv(variable, str(tmp_path / "user"))
+    with MicrosoftTunnel({"port": 8080}):
+        assert (tmp_path / "user" / expected).is_dir()
+
+
+def test_microsoft_login_in_the_browser(programs, tmp_path, events):
+    (tmp_path / "programs.log.login").touch()
+    programs.install("devtunnel", DEVTUNNEL)
+    with MicrosoftTunnel({"port": 8080, "device_login": False}):
+        pass
+    assert programs.calls()[1]["args"] == ["user", "login", "-g"]
+    assert ("info", "Waiting for the login in the browser...") in events
+
+
 def test_microsoft_login_failure(programs):
     programs.install("devtunnel", "say('Response status code does not indicate success: 403 (Forbidden).')\nsys.exit(1)")
     with pytest.raises(MicrosoftTunnelError, match="login failed or not completed: Response status code") as error:
@@ -421,23 +479,17 @@ def install_tailscale(programs):
     programs.install("tailscaled", TAILSCALED, programs.home / "tailscale")
 
 
+LOGIN_STEP = ("login", "https://login.tailscale.com/a/abc123", "login")
+APPROVAL_STEP = ("approve_machine", "https://login.tailscale.com/admin", "approved")
+FUNNEL_STEP = ("enable_funnel", "https://login.tailscale.com/f/funnel?node=abc", "funnel")
+
+
 @linux_only
-def test_tailscale(programs, events, tmp_path):
+def test_tailscale(programs, events, do_when_asked):
     install_tailscale(programs)
     tunnel = TailscaleTunnel({"port": 8080, "hostname": "my-app"})
-
-    def do_what_is_asked():
-        assert wait_for(lambda: tunnel.pending_action)
-        assert tunnel.pending_action["url"] == "https://login.tailscale.com/a/abc123"
-        (tmp_path / "programs.log.login").touch()
-        assert wait_for(lambda: (tunnel.pending_action or {}).get("type") == "enable_funnel")
-        assert tunnel.pending_action["url"] == "https://login.tailscale.com/f/funnel?node=abc"
-        (tmp_path / "programs.log.funnel").touch()
-
-    user = threading.Thread(target=do_what_is_asked)
-    user.start()
+    do_when_asked(tunnel, LOGIN_STEP, FUNNEL_STEP)
     with tunnel:
-        user.join()
         assert tunnel.tunnel_url == "https://flaredantic.tail1234.ts.net"
         assert tunnel.pending_action is None
         assert "up to 10 minutes" in tunnel.warnings[0]
@@ -454,6 +506,36 @@ def test_tailscale(programs, events, tmp_path):
         assert again.warnings == []
     assert ["funnel", "https+insecure://localhost:8443"] in [call["args"][1:] for call in programs.calls("tailscale")]
     assert ("info", "Already logged in to Tailscale") in events
+
+
+@linux_only
+def test_tailscale_with_all_steps(programs, events, tmp_path, monkeypatch, do_when_asked):
+    # An admin has to let the machine in, and tailscale doesn't wait until Funnel is enabled
+    monkeypatch.setattr("flaredantic.base.tunnel.TRY_AGAIN_AFTER", 0.1)
+    for name in ("approval", "exits", "cert"):
+        (tmp_path / f"programs.log.{name}").touch()
+    install_tailscale(programs)
+    tunnel = TailscaleTunnel({"port": 8080})
+    do_when_asked(tunnel, LOGIN_STEP, APPROVAL_STEP, FUNNEL_STEP, delay=1)
+    with tunnel:
+        assert tunnel.tunnel_url == "https://flaredantic.tail1234.ts.net"
+        assert tunnel.pending_action is None
+    asked = [message for _, message in events if "https://login" in message]
+    assert asked == [
+        "Login required: https://login.tailscale.com/a/abc123",
+        "Approve this machine in the admin console of Tailscale: https://login.tailscale.com/admin",
+        "Enable Tailscale Funnel: https://login.tailscale.com/f/funnel?node=abc"
+    ], "each of them once"
+    assert len([call for call in programs.calls("tailscale") if call["args"][1] == "funnel"]) > 2
+
+
+@linux_only
+def test_tailscale_without_a_link(programs, tmp_path):
+    for name in ("login", "forbidden"):
+        (tmp_path / f"programs.log.{name}").touch()
+    install_tailscale(programs)
+    with pytest.raises(TailscaleTunnelError, match="Funnel is not enabled on your tailnet. Only an admin can"):
+        TailscaleTunnel({"port": 8080}).start()
 
 
 @linux_only

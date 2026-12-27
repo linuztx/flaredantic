@@ -79,7 +79,7 @@ config = MicrosoftConfig(
     device_login=True  # Enable device login flow
 )
 
-# First run will prompt: "Login required: https://github.com/login/device - Code: XXXX"
+# First run will prompt: "Login required: https://github.com/login/device - Code: XXXX-XXXX"
 with MicrosoftTunnel(config) as tunnel:
     print(f"Tunnel URL: {tunnel.tunnel_url}")
     input("Press Enter to stop...")
@@ -170,9 +170,13 @@ def create_tunnel_with_retry(port: int, max_retries: int = 3):
 ## Common Issues and Solutions
 
 ### Login Required
-If the tunnel fails to start with login errors:
-1. Complete the device login flow at https://github.com/login/device, with the code that is shown.
-2. The token is cached locally, so subsequent runs won't require login.
+1. Open https://github.com/login/device and enter the code that is shown.
+2. Run `flare start` again to get the URL. A tunnel from Python goes on by itself.
+
+The login is saved, so later runs don't ask for it until it expires. On Linux it is in `~/.local/share/DevTunnels`.
+
+### Tunnel ID Already Taken
+Tunnel IDs are unique within a region of Microsoft's service, so someone else can have the same one. For the default ID, Flaredantic then uses one that belongs to your account, e.g. `flaredantic-a6658157`. If you get `Conflict with existing entity` for a `tunnel_id` of your own, choose another one.
 
 ### Port Conflicts
 If you see "hosting port" errors:
