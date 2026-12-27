@@ -63,6 +63,10 @@ class SSHTunnel(BaseTunnel):
         cmd: List[str] = [
             "ssh",
             "-T",
+            # Whatever the user's configuration says: a connection that is shared would stay
+            # open after ssh is stopped, and the server has no business with their SSH agent
+            "-S", "none",
+            "-a",
             "-p", str(port),
             "-R", f"{remote_port}:{self._local_host()}:{self.config.port}",
             "-o", f'UserKnownHostsFile="{known_hosts.as_posix()}"',  # Without the quotes, a space ends the path

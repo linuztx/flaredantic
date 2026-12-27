@@ -5,6 +5,7 @@ providers do
 import asyncio
 import re
 import shutil
+import sys
 import threading
 
 import pytest
@@ -110,6 +111,17 @@ def test_local_server(open_tunnel, address):
             assert site.secret in visit_address(tunnel.tunnel_url)
         tunnel.stop()
         assert wait_for(lambda: not is_open(public_port)), "the port is still public"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="ssh can't share connections on Windows")
+def test_stop_with_shared_connections(open_tunnel, tmp_path, monkeypatch):
+    # Some people have this in their ~/.ssh/config. The connection then outlives the ssh that opened it.
+    monkeypatch.chdir(tmp_path)
+    shared = ["-o", "ControlMaster=auto", "-o", "ControlPath=control", "-o", "ControlPersist=20"]
+    with open_tunnel(8080, shared) as tunnel:
+        public_port = int(tunnel.tunnel_url.split(":")[1])
+        assert is_open(public_port)
+    assert wait_for(lambda: not is_open(public_port), 5), "the port is still public"
 
 
 def test_remembers_the_server(open_tunnel, tmp_path):
