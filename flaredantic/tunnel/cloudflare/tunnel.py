@@ -1,5 +1,6 @@
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 from ...base.tunnel import BaseTunnel
@@ -12,6 +13,11 @@ URL = re.compile(r"https://(?!api\.)[\w-]+\.trycloudflare\.com")
 CONNECTED = re.compile(r"Registered tunnel connection|Connection \S+ registered")
 # "2026-01-01T00:00:00Z ERR " at the start of a log line
 LOG_PREFIX = re.compile(r"^\S+Z ([A-Z]{3}) ")
+
+# A resolver that doesn't remember that one of Cloudflare's names did not exist yet, and
+# how many seconds to wait until it knows the name of a new tunnel. It takes 2 to 5.
+RESOLVER_URL = "https://cloudflare-dns.com/dns-query"
+NAME_TIMEOUT = 15
 
 # cloudflared's settings. A file of our own, as with the user's (~/.cloudflared/config.yml)
 # it would publish the services in there instead of the port it is given here.
@@ -96,6 +102,33 @@ class FlareTunnel(BaseTunnel):
         # Nothing went wrong, so it is connected and only says so in other words
         self._warn("cloudflared didn't confirm that it is connected, the URL may not work")
         return self._assigned_url
+
+    def _finish(self, url: str) -> None:
+        """
+        Wait until the name of the tunnel exists, a few seconds after the tunnel does. Other
+        resolvers remember for a minute or more if someone asks for it before that, so the
+        URL would seem dead to whoever opens it at once.
+        """
+        import requests
+
+        name = url.split("/")[2]
+        deadline = time.monotonic() + NAME_TIMEOUT
+        while time.monotonic() < deadline:
+            try:
+                answer = requests.get(
+                    RESOLVER_URL,
+                    params={"name": name, "type": "A"},
+                    headers={"Accept": "application/dns-json"},
+                    timeout=3
+                )
+                if "Answer" in answer.json():
+                    return
+            except Exception as e:  # The tunnel is fine, whatever is wrong here
+                self.logger.debug(f"Could not check whether {name} exists yet: {e}")
+                return
+            if self._stop_event.wait(0.5):
+                return
+        self._warn("The name of the tunnel isn't known yet, the URL may not work for the first minutes")
 
     def _explain(self, line: str) -> str:
         if "429 Too Many Requests" in line:

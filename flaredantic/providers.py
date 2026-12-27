@@ -34,8 +34,8 @@ class TunnelProvider(Enum):
 PROVIDERS: Dict[str, Type[BaseTunnel]] = {
     tunnel.name: tunnel for tunnel in (
         FlareTunnel,
-        BoreTunnel,
         PinggyTunnel,
+        BoreTunnel,
         LocalhostRunTunnel,
         ServeoTunnel,
         MicrosoftTunnel,

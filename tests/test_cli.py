@@ -144,7 +144,7 @@ def test_start_tcp_leaves_the_server_alone(programs):
     # Something like nc -l takes one connection, which should be the visitor's
     programs.install("bore", BORE)
     with socket.create_server(("127.0.0.1", 0)) as server:
-        result = flare("start", server.getsockname()[1], "--protocol", "tcp")
+        result = flare("start", server.getsockname()[1], "--provider", "bore")
         assert (result.returncode, result.stdout) == (0, "bore.pub:20010\n")
         server.settimeout(0.2)
         with pytest.raises(OSError):
@@ -239,7 +239,7 @@ def test_list_and_stop(programs):
     assert flare("list").stderr == "No tunnels are running\n"
     assert flare_json("list") == {"tunnels": []}
     background.start(8080, ttl=3600)
-    background.start(5432, protocol="tcp", name="db")
+    background.start(5432, "bore", name="db")
     listed = flare("list")
     assert [line.split()[:4] for line in listed.stdout.splitlines()] == [
         ["NAME", "PORT", "STATUS", "URL"],
@@ -285,10 +285,10 @@ def test_logs(programs):
 def test_providers():
     lines = flare("providers").stdout.splitlines()
     assert lines[1].split() == ["cloudflare", "http,", "https", "no"]
-    providers = flare_json("providers")["providers"]
-    assert [line.split()[0] for line in lines[1:]] == [provider["name"] for provider in providers]
-    assert providers[1] == {
-        "name": "bore", "protocols": ["tcp"], "needs_login": False, "notes": providers[1]["notes"],
+    providers = {provider["name"]: provider for provider in flare_json("providers")["providers"]}
+    assert [line.split()[0] for line in lines[1:]] == list(providers)
+    assert providers["bore"] == {
+        "name": "bore", "protocols": ["tcp"], "needs_login": False, "notes": providers["bore"]["notes"],
         "options": {"server": "bore.pub", "remote_port": 0, "secret": None}
     }
 

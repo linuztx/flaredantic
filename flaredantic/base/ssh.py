@@ -56,12 +56,14 @@ class SSHTunnel(BaseTunnel):
             command: Command to run on the server
             secrets: Parts of all this to keep out of the log
         """
+        known_hosts = self.config.known_host_file
+        assert known_hosts is not None  # See SSHConfig
         cmd: List[str] = [
             "ssh",
             "-T",
             "-p", str(port),
             "-R", f"{remote_port}:localhost:{self.config.port}",
-            "-o", f"UserKnownHostsFile={self.config.known_host_file}",
+            "-o", f'UserKnownHostsFile="{known_hosts.as_posix()}"',  # Without the quotes, a space ends the path
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=30",  # Keep the connection alive, and notice when it is gone
@@ -73,6 +75,9 @@ class SSHTunnel(BaseTunnel):
         # The pipe stays open and silent. At the end of its input ssh would tell the server
         # that this side is done, and a terminal's input is not for ssh to read.
         return self._spawn(cmd, secrets=secrets, stdin=subprocess.PIPE)
+
+    def _explain(self, line: str) -> str:
+        return "" if line.startswith("Warning: Permanently added") else line  # The server is new, no problem
 
     def _own_key(self) -> List[str]:
         """

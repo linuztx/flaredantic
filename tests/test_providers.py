@@ -3,8 +3,10 @@ Each provider, with a fake of its program: how it is called, and what is made of
 """
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
+import requests
 
 from conftest import is_running, wait_for
 from fakes import (
@@ -36,10 +38,10 @@ def test_registry():
 def test_default_providers():
     # They must not need an account
     defaults = {protocol: providers_for(protocol)[0] for protocol in PROTOCOLS}
-    assert defaults == {"http": FlareTunnel, "https": FlareTunnel, "tcp": BoreTunnel, "tls": PinggyTunnel}
+    assert defaults == {"http": FlareTunnel, "https": FlareTunnel, "tcp": PinggyTunnel, "tls": PinggyTunnel}
     assert not any(tunnel.needs_login for tunnel in defaults.values())
     assert get_provider(None) is FlareTunnel
-    assert get_provider(None, "tcp") is BoreTunnel
+    assert get_provider(None, "tcp") is PinggyTunnel
 
 
 def test_unknown_provider_or_protocol():
@@ -94,6 +96,38 @@ run_until_stopped()
 """)
     with FlareTunnel({"port": 8080}):
         assert connected.exists()
+
+
+@pytest.fixture
+def resolver(monkeypatch):
+    """
+    Collects which names Cloudflare's resolver is asked for. It knows them from the third time on.
+    """
+    asked = []
+
+    def get(url, params, **options):
+        assert url.startswith("https://cloudflare-dns.com/")
+        asked.append(params["name"])
+        answer = {"Status": 0, "Answer": [{"data": "104.16.230.132"}]} if len(asked) > 2 else {"Status": 3}
+        return SimpleNamespace(json=lambda: answer)
+
+    monkeypatch.setattr(requests, "get", get)
+    return asked
+
+
+def test_cloudflare_url_is_only_handed_out_once_its_name_exists(programs, resolver):
+    programs.install("cloudflared", CLOUDFLARED)
+    with FlareTunnel({"port": 8080}) as tunnel:
+        assert resolver == [CLOUDFLARED_URL[len("https://"):]] * 3
+        assert tunnel.warnings == []
+
+
+def test_cloudflare_name_that_does_not_appear(programs, resolver, monkeypatch):
+    programs.install("cloudflared", CLOUDFLARED)
+    monkeypatch.setattr("flaredantic.tunnel.cloudflare.tunnel.NAME_TIMEOUT", 0.1)
+    with FlareTunnel({"port": 8080}) as tunnel:
+        assert tunnel.tunnel_url == CLOUDFLARED_URL
+        assert "isn't known yet" in tunnel.warnings[0]
 
 
 def test_cloudflare_that_can_not_connect(programs):
@@ -165,7 +199,7 @@ def test_serveo(programs, serveo, home, url):
         assert tunnel.tunnel_url == url
     assert ssh_args(programs) == (["serveo.net"], "22", "80:localhost:8080")
     args = programs.calls("ssh")[0]["args"]
-    assert f"UserKnownHostsFile={home / 'ssh' / 'known_hosts'}" in args
+    assert f'UserKnownHostsFile="{(home / "ssh" / "known_hosts").as_posix()}"' in args
     assert "ExitOnForwardFailure=yes" in args
 
 
@@ -216,26 +250,29 @@ run_until_stopped()
         assert tunnel.tunnel_url == "https://a.lhr.life"
 
 
-@pytest.mark.parametrize("line", [
-    '{"event": "tcpip-forward", "address": "b1c2d3.lhr.life", "listen_host": "b1c2d3.lhr.life", "status": "success"}',
-    "b1c2d3.lhr.life tunneled with tls termination, https://b1c2d3.lhr.life"
-])
-def test_localhost_run(programs, line):
-    install_ssh(programs, '{"event": "authn", "message": "authenticated as anonymous user"}', line)
+def test_localhost_run(programs):
+    install_ssh(
+        programs,
+        "To set up and manage custom domains go to https://admin.localhost.run/",
+        "** your connection id is 1.2.3.4:46176, please mention it if you send me a message about an issue. **",
+        "b1c2d3.lhr.life tunneled with tls termination, https://b1c2d3.lhr.life",
+        "create an account and add your key for a longer lasting domain name. see https://localhost.run/docs/forever-free/"
+    )
     with LocalhostRunTunnel({"port": 8080}) as tunnel:
         assert tunnel.tunnel_url == "https://b1c2d3.lhr.life"
-    assert ssh_args(programs) == (["nokey@localhost.run", "--", "--output", "json"], "22", "80:localhost:8080")
+    assert ssh_args(programs) == (["nokey@localhost.run"], "22", "80:localhost:8080")
 
 
 def test_localhost_run_gives_the_tunnel_a_new_domain(programs):
     programs.install("ssh", """
-say('{"event": "tcpip-forward", "address": "one.lhr.life"}')
+say("one.lhr.life tunneled with tls termination, https://one.lhr.life")
 time.sleep(0.5)
-say('{"event": "tcpip-forward", "address": "two.lhr.life"}')
+say("two.lhr.life tunneled with tls termination, https://two.lhr.life")
 run_until_stopped()
 """, programs.path)
     with LocalhostRunTunnel({"port": 8080}) as tunnel:
         assert wait_for(lambda: tunnel.tunnel_url == "https://two.lhr.life")
+        assert "new URL" in tunnel.warnings[0]
 
 
 @pytest.mark.parametrize("options, destination, line, url", [
@@ -252,10 +289,25 @@ def test_pinggy(programs, home, capfd, options, destination, line, url):
     install_ssh(programs, *lines)
     with PinggyTunnel({"port": 8080, "verbose": True, **options}) as tunnel:
         assert tunnel.tunnel_url == url
+        assert "in 60 minutes" in tunnel.warnings[0]
     assert ssh_args(programs) == (destination, "443", "0:localhost:8080")
     args = programs.calls("ssh")[0]["args"]
     assert args[args.index("-i") + 1] == str(home / "ssh" / "id_ed25519")
     assert "t0ken" not in capfd.readouterr().err
+
+
+def test_pinggy_gives_the_tunnel_two_addresses(programs):
+    # Both work, so there is no need for anyone to change to the second one
+    programs.install("ssh", """
+say("https://typuu-1-2-3-4.run.pinggy-free.link", "https://wgaxd-1-2-3-4.free.pinggy.net")
+time.sleep(0.2)
+say("https://wgaxd-1-2-3-4.free.pinggy.net")
+run_until_stopped()
+""", programs.path)
+    programs.install("ssh-keygen", "", programs.path)
+    with PinggyTunnel({"port": 8080}) as tunnel:
+        assert not wait_for(lambda: tunnel.warnings, 0.5)
+        assert tunnel.tunnel_url == "https://typuu-1-2-3-4.run.pinggy-free.link"
 
 
 def test_pinggy_token_from_the_environment(programs, monkeypatch):

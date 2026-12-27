@@ -133,7 +133,7 @@ def test_find(programs):
     programs.install("cloudflared", CLOUDFLARED)
     programs.install("bore", BORE)
     background.start(8080, name="app")
-    background.start(5432, protocol="tcp")
+    background.start(5432, "bore")
     for target in ("app", 8080, "8080", CLOUDFLARED_URL, CLOUDFLARED_URL.upper() + "/some/page", CLOUDFLARED_URL[8:]):
         assert names(background.find(target)) == ["app"], target
     for target in ("bore-5432", 5432, "bore.pub:20010"):
@@ -208,11 +208,12 @@ def test_killed_worker(programs):
 
 
 def test_worker_that_does_not_even_start(programs, monkeypatch):
-    monkeypatch.setattr(sys, "path", [])  # So it won't find flaredantic
+    broken = programs.install("python", "say('No module named flaredantic')\nsys.exit(1)")
+    monkeypatch.setattr(sys, "executable", str(broken))
     with pytest.raises(TunnelError) as error:
         background.start(8080)
     assert error.value.code == "killed"
-    assert "No module named" in "\n".join(background.read_log(background.find(8080)[0]))
+    assert background.read_log(background.find(8080)[0]) == ["No module named flaredantic"]
 
 
 @posix_only

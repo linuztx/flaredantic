@@ -88,6 +88,16 @@ def home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """
+    Makes requests to the internet fail at once, except in the live tests
+    """
+    if "FLAREDANTIC_LIVE" not in os.environ:
+        for name in ("HTTPS_PROXY", "https_proxy"):
+            monkeypatch.setenv(name, "http://")
+
+
+@pytest.fixture(autouse=True)
 def programs(home, tmp_path, monkeypatch):
     """
     Installs fake programs where they are found. Whatever a test does, none of them may

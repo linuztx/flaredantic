@@ -17,7 +17,7 @@ class BoreTunnel(BaseTunnel):
     label = "bore tunnel"
     program = "bore"
     protocols = ("tcp",)
-    notes = "forwards the traffic as it is, unencrypted"
+    notes = "unencrypted, through bore.pub or a bore server of your own"
     config_class = BoreConfig
 
     config: BoreConfig

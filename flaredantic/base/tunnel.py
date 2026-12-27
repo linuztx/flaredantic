@@ -64,6 +64,9 @@ class BaseTunnel(ABC):
     # What someone choosing a provider should know
     needs_login: ClassVar[bool] = False
     notes: ClassVar[str] = ""
+    # Whether the provider may replace the URL of a running tunnel. Without this the first
+    # one counts, more of them are other ways to get to the same tunnel.
+    url_changes: ClassVar[bool] = False
     # How many of the program's last lines it takes to tell why it has failed
     reason_lines: ClassVar[int] = 3
 
@@ -468,7 +471,7 @@ class BaseTunnel(ABC):
         except Exception:
             self.logger.warning(f"Could not understand the output of {self.program}: {line}", exc_info=True)
             return
-        if not url or url == session.url:
+        if not url or url == session.url or (session.url and not self.url_changes):
             return
         with self._lock:
             session.url = url

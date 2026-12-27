@@ -177,7 +177,9 @@ def test_ctrl_c_while_stopping_leaves_nothing_behind():
 
 
 def test_new_url_while_running(events):
-    with example("say('URL https://one.example'); time.sleep(0.3); say('URL https://two.example'); time.sleep(3600)") as tunnel:
+    tunnel = example("say('URL https://one.example'); time.sleep(0.3); say('URL https://two.example'); time.sleep(3600)")
+    tunnel.url_changes = True
+    with tunnel:
         assert wait_for(lambda: tunnel.tunnel_url == "https://two.example")
         assert wait_for(lambda: ("tunnel_url", "https://two.example") in events)
         assert "new URL" in tunnel.warnings[0]
