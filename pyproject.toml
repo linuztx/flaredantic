@@ -47,6 +47,7 @@ dependencies = [
 Homepage = "https://github.com/linuztx/flaredantic"
 Repository = "https://github.com/linuztx/flaredantic"
 Issues = "https://github.com/linuztx/flaredantic/issues"
+Changelog = "https://github.com/linuztx/flaredantic/blob/main/CHANGELOG.md"
 
 [project.scripts]
 flare = "flaredantic.cli:main"

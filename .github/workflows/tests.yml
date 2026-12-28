@@ -2,7 +2,10 @@ name: Tests
 
 on:
   push:
+    # A tag is tested by the release that it starts, see publish.yml
+    branches: ["**"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
