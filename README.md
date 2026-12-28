@@ -1,8 +1,10 @@
 <div align="center">
 
-![Flaredantic Logo](./docs/res/flaredantic.jpg)
+<img src="docs/res/tunnel.svg" width="100%" alt="A terminal sends pulses of light through a tunnel toward a city at dusk.">
 
-# `Flaredantic`
+# Flaredantic
+
+### Localhost, meet the internet.
 
 [![PyPI version](https://badge.fury.io/py/flaredantic.svg)](https://badge.fury.io/py/flaredantic)
 [![Python Versions](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](https://pypi.org/project/flaredantic/)
