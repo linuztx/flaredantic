@@ -1,6 +1,10 @@
-# Flaredantic Serveo Examples 📚
+# Flaredantic Serveo Examples
 
 This document provides various examples of how to use Flaredantic with Serveo tunnels in different scenarios.
+
+## Limits
+
+Without an account, Serveo closes HTTP tunnels after 10 minutes, shows browsers a warning page first, and does not forward TCP. For the TCP examples below, register at [console.serveo.net](https://console.serveo.net) and add your SSH key there. A TCP tunnel is then open for up to 30 minutes, or 10 without traffic. If you don't want an account, [Pinggy](Pinggy.md) forwards TCP without one. See the [Serveo documentation](https://serveo.net/docs) for details.
 
 ## Basic Examples
 
@@ -30,13 +34,12 @@ with ServeoTunnel(config) as tunnel:
     print(f"Database accessible at: {tunnel.tunnel_url}")
     
     # Extract host and port from tunnel URL
-    host, port_str = tunnel.tunnel_url.replace("serveo.net:", "").split(":")
-    port = int(port_str)
+    host, port = tunnel.tunnel_url.split(":")
     
     # Connect to your database through the tunnel
     conn = psycopg2.connect(
-        host="serveo.net",
-        port=port,
+        host=host,
+        port=int(port),
         database="mydatabase",
         user="postgres",
         password="password"
@@ -148,7 +151,6 @@ with ServeoTunnel(config) as tunnel:
     
     # Example command to show connection string
     host, port = tunnel.tunnel_url.split(":")
-    port = port.strip()
     print(f"Connect using: ssh -p {port} your-username@{host}")
     
     # Keep tunnel open until user presses Enter
@@ -252,13 +254,21 @@ If you encounter SSH key issues with Serveo:
 ```bash
 # Remove known hosts file
 rm ~/.flaredantic/ssh/known_hosts
+```
 
-# Or use a custom location
+Or use a custom location:
+```python
+from pathlib import Path
+from flaredantic import ServeoConfig
+
 config = ServeoConfig(
     port=8080,
     ssh_dir=Path.home() / ".custom-ssh-dir"
 )
 ```
+
+### Port 22 Is Blocked
+Some networks block outgoing connections to port 22. Flaredantic then connects to Serveo on port 443.
 
 ### SSH Not Installed
 If SSH is not installed on your system:
@@ -275,4 +285,4 @@ brew install openssh
 
 # On Windows
 # Install Git for Windows which includes SSH or use Windows OpenSSH client
-``` 
+```

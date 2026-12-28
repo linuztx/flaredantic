@@ -1,6 +1,6 @@
-# Flaredantic Microsoft Dev Tunnels Examples 📚
+# Flaredantic Microsoft Dev Tunnels Examples
 
-This document provides various examples of how to use Flaredantic with Microsoft Dev Tunnelss in different scenarios.
+This document provides various examples of how to use Flaredantic with Microsoft Dev Tunnels in different scenarios.
 
 ## Basic Examples
 
@@ -48,7 +48,7 @@ with MicrosoftTunnel(config) as tunnel:
 ### Changing Accounts / Logging Out
 If you need to switch accounts or force a re-login, you can manually use the binary that `flaredantic` manages.
 
-The binary is located in `~/.flaredantic/microsoft` (or your custom `bin_dir`).
+The binary is located in `~/.flaredantic` (or your custom `bin_dir`).
 
 **To logout:**
 ```bash
@@ -70,17 +70,16 @@ cd ~/.flaredantic/
 ## Advanced Examples
 
 ### Device Login Flow
-Microsoft Dev Tunnelss support device login authentication (enabled by default):
+Microsoft Dev Tunnels support device login authentication (enabled by default):
 ```python
 from flaredantic import MicrosoftTunnel, MicrosoftConfig
 
 config = MicrosoftConfig(
     port=8080,
-    device_login=True,  # Enable device login flow
-    verbose=True       # Show login code and instructions
+    device_login=True  # Enable device login flow
 )
 
-# First run will prompt: "Browse to https://github.com/login/device and enter code: XXXX"
+# First run will prompt: "Login required: https://github.com/login/device - Code: XXXX-XXXX"
 with MicrosoftTunnel(config) as tunnel:
     print(f"Tunnel URL: {tunnel.tunnel_url}")
     input("Press Enter to stop...")
@@ -171,12 +170,22 @@ def create_tunnel_with_retry(port: int, max_retries: int = 3):
 ## Common Issues and Solutions
 
 ### Login Required
-If the tunnel fails to start with login errors:
-1. Ensure `verbose=True` is set to see the login code.
-2. Complete the device login flow at https://github.com/login/device.
-3. The token is cached locally, so subsequent runs won't require login.
+1. Open https://github.com/login/device and enter the code that is shown.
+2. Run `flare start` again to get the URL. A tunnel from Python goes on by itself.
+
+The login is saved, so later runs don't ask for it until it expires. On Linux it is in `~/.local/share/DevTunnels`.
+
+### Tunnel ID Already Taken
+Tunnel IDs are unique within a region of Microsoft's service, so someone else can have the same one. For the default ID, Flaredantic then uses one that belongs to your account, e.g. `flaredantic-a6658157`. If you get `Conflict with existing entity` for a `tunnel_id` of your own, choose another one.
 
 ### Port Conflicts
 If you see "hosting port" errors:
 - Ensure the local service is running on the specified port.
 - Check if another tunnel is already using the same `tunnel_id`.
+
+### Another Port Is Public as Well
+A tunnel ID keeps its ports, and all of them are public while the tunnel is running. If there are others than the one you asked for, there is a warning with the command to remove them. Use a different `tunnel_id` for each service to keep them apart.
+
+### Warning Page
+Browsers get a warning page from Microsoft on the first visit. Requests with the header `X-Tunnel-Skip-AntiPhishing-Page` don't, see the [documentation](https://learn.microsoft.com/en-us/azure/developer/dev-tunnels/security).
+

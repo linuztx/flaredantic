@@ -1,4 +1,4 @@
-# Flaredantic Tailscale Funnel Examples 📚
+# Flaredantic Tailscale Funnel Examples
 
 This document provides various examples of how to use Flaredantic with Tailscale Funnel in different scenarios.
 
@@ -9,7 +9,20 @@ Tailscale Funnel publishes a local port on the internet at `https://<hostname>.<
 - **Linux**: Flaredantic downloads the official `tailscale` and `tailscaled` binaries to `~/.flaredantic/tailscale` and runs a private `tailscaled` in userspace networking mode. It needs no root and leaves any existing Tailscale install alone. It joins your tailnet as its own machine, named `flaredantic` by default.
 - **macOS / Windows**: Flaredantic uses the installed [Tailscale app](https://tailscale.com/download), so the URL uses that machine's name.
 
-On the first run you get a login link. If Funnel is not enabled for your tailnet yet, you get a second link to enable it. Both are one-time steps: the login is saved and reused on later runs.
+On the first run you get a login link. If Funnel is not enabled for your tailnet yet, you get a second link to enable it. If new machines have to be approved in your tailnet, there is a link for that in between.
+
+The login is saved and reused on later runs. By default Tailscale lets it expire after 180 days, then you get a login link again.
+
+### On the Command Line
+`flare start` prints one link at a time and exits with 4. Open it, then run the same command again for the next link, or the URL:
+```bash
+flare start 8080 --provider tailscale
+```
+
+Or let it wait while you open the links:
+```bash
+flare start 8080 --provider tailscale --wait
+```
 
 ## Basic Examples
 
@@ -37,7 +50,7 @@ with TailscaleTunnel(config) as tunnel:
 ```
 
 ### Custom Hostname
-The hostname becomes the first part of the URL:
+The hostname becomes the first part of the URL. This is for Linux, as an [installed Tailscale](#using-an-existing-tailscale-install) keeps its own name:
 ```python
 from flaredantic import TailscaleTunnel, TailscaleConfig
 
@@ -70,7 +83,7 @@ with TailscaleTunnel(config) as tunnel:
 
 If `auth_key` is not set, the `TS_AUTHKEY` environment variable is used, which also works from the CLI:
 ```bash
-TS_AUTHKEY=tskey-auth-... flare --port 8080 --tunnel tailscale
+TS_AUTHKEY=tskey-auth-... flare start 8080 --provider tailscale
 ```
 
 The key is only needed for the first login, later runs reuse the saved login. For short-lived environments, a reusable ephemeral key keeps your machine list clean, since ephemeral machines are removed after they go offline.
@@ -187,7 +200,7 @@ def create_tunnel_with_retry(port: int, max_retries: int = 3):
 ## Common Issues and Solutions
 
 ### Funnel Is Not Enabled
-On first use you may see `Funnel is not enabled for your tailnet. Open: https://login.tailscale.com/f/funnel?node=...`. Open the link and enable Funnel, Flaredantic then carries on (run it again if it already stopped).
+On first use you may be asked to enable Tailscale Funnel, with a link like `https://login.tailscale.com/f/funnel?node=...`. Open it and enable Funnel, Flaredantic notices that and carries on.
 
 Funnel needs MagicDNS and HTTPS certificates, which you can turn on in the [DNS settings](https://login.tailscale.com/admin/dns), and the `funnel` attribute in your tailnet policy file:
 ```json

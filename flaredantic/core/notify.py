@@ -1,7 +1,7 @@
-from enum import Enum
-from typing import Callable, Optional, Any
 from dataclasses import dataclass
+from enum import Enum
 import threading
+from typing import Any, Callable, List, Optional
 
 
 class NotifyEvent(Enum):
@@ -35,31 +35,35 @@ class Notifier:
     """
     _instance: Optional["Notifier"] = None
     _lock = threading.Lock()
-    _callbacks: list[NotifyCallback]
+    _callbacks: List[NotifyCallback]
 
     def __new__(cls) -> "Notifier":
-        if cls._instance is None:
-            with cls._lock:
-                if cls._instance is None:
-                    instance = super().__new__(cls)
-                    instance._callbacks = []
-                    cls._instance = instance
+        with cls._lock:
+            if cls._instance is None:
+                instance = super().__new__(cls)
+                instance._callbacks = []
+                cls._instance = instance
         return cls._instance
 
     def subscribe(self, callback: NotifyCallback) -> None:
         """Subscribe a callback to receive notifications"""
-        if callback not in self._callbacks:
-            self._callbacks.append(callback)
+        with self._lock:
+            if callback not in self._callbacks:
+                self._callbacks.append(callback)
 
     def unsubscribe(self, callback: NotifyCallback) -> None:
         """Unsubscribe a callback from notifications"""
-        if callback in self._callbacks:
-            self._callbacks.remove(callback)
+        with self._lock:
+            if callback in self._callbacks:
+                self._callbacks.remove(callback)
 
     def notify(self, event: NotifyEvent, message: str, data: Optional[Any] = None) -> None:
         """Emit a notification to all subscribers"""
         notify_data = NotifyData(event=event, message=message, data=data)
-        for callback in self._callbacks:
+        with self._lock:
+            # Called outside the lock and from a copy, so callbacks can (un)subscribe
+            callbacks = list(self._callbacks)
+        for callback in callbacks:
             try:
                 callback(notify_data)
             except Exception:
@@ -67,9 +71,9 @@ class Notifier:
 
     def clear(self) -> None:
         """Clear all subscribers"""
-        self._callbacks.clear()
+        with self._lock:
+            self._callbacks.clear()
 
 
 # Global notifier instance
 notifier = Notifier()
-

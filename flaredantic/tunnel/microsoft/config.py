@@ -7,3 +7,4 @@ class MicrosoftConfig(BaseConfig):
     """Configuration for Microsoft Dev Tunnel"""
     tunnel_id: str = "flaredantic"
     device_login: bool = True
+    protocol: str = "http"  # http or https

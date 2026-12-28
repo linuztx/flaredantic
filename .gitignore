@@ -4,6 +4,7 @@
 **/test
 **/tmp
 **/__pycache__
+**/.pytest_cache
 **/dist
 **/build
 **/flaredantic.egg-info

@@ -2,12 +2,21 @@ from .tunnel.cloudflare import FlareTunnel, FlareConfig
 from .tunnel.serveo import ServeoTunnel, ServeoConfig
 from .tunnel.microsoft import MicrosoftTunnel, MicrosoftConfig
 from .tunnel.tailscale import TailscaleTunnel, TailscaleConfig
+from .tunnel.localhost_run import LocalhostRunTunnel, LocalhostRunConfig
+from .tunnel.pinggy import PinggyTunnel, PinggyConfig
+from .tunnel.bore import BoreTunnel, BoreConfig
 from .core.exceptions import (
-    CloudflaredError,
-    DownloadError,
+    FlaredanticError,
+    ConfigError,
     TunnelError,
-    ServeoError,
+    ActionRequiredError,
+    DownloadError,
     SSHError,
+    CloudflaredError,
+    ServeoError,
+    MicrosoftError,
+    MicrosoftDownloadError,
+    MicrosoftTunnelError,
     TailscaleError,
     TailscaleDownloadError,
     TailscaleTunnelError
@@ -19,7 +28,8 @@ from .core.notify import (
     Notifier,
     notifier
 )
-from .tunnel_manager import TunnelManager, TunnelProvider, tunnel_manager
+from .providers import TunnelProvider
+from .tunnel_manager import TunnelManager, tunnel_manager
 from .__version__ import __version__
 
 # For backward compatibility
@@ -43,6 +53,18 @@ __all__ = [
     "TailscaleTunnel",
     "TailscaleConfig",
 
+    # localhost.run provider
+    "LocalhostRunTunnel",
+    "LocalhostRunConfig",
+
+    # Pinggy provider
+    "PinggyTunnel",
+    "PinggyConfig",
+
+    # bore provider
+    "BoreTunnel",
+    "BoreConfig",
+
     # Tunnel Manager
     "TunnelManager",
     "TunnelProvider",
@@ -56,11 +78,17 @@ __all__ = [
     "notifier",
 
     # Exceptions
-    "CloudflaredError",
-    "DownloadError",
+    "FlaredanticError",
+    "ConfigError",
     "TunnelError",
-    "ServeoError",
+    "ActionRequiredError",
+    "DownloadError",
     "SSHError",
+    "CloudflaredError",
+    "ServeoError",
+    "MicrosoftError",
+    "MicrosoftDownloadError",
+    "MicrosoftTunnelError",
     "TailscaleError",
     "TailscaleDownloadError",
     "TailscaleTunnelError",
