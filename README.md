@@ -12,11 +12,10 @@ One command opens the tunnel and returns the link, another one closes it.
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-A6E3A1?logo=apache&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="License: Apache 2.0"></a>
   <a href="https://pypi.org/project/flaredantic/"><img src="https://img.shields.io/pypi/v/flaredantic?label=PyPI&amp;color=89DCEB&amp;logo=pypi&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="Version on PyPI"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-89B4FA?logo=python&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="Python 3.9 to 3.14"></a>
+  <a href="#support-the-project"><img src="https://img.shields.io/badge/Support-Donate-CBA6F7?logo=githubsponsors&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="Support Flaredantic"></a>
   <br>
   <a href="https://pepy.tech/project/flaredantic"><img src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fstatic.pepy.tech%2Fbadge%2Fflaredantic&amp;query=%28%2F%2F%2A%5Blocal-name%28%29%3D%27text%27%5D%29%5Blast%28%29%5D&amp;label=Total%20downloads&amp;color=F5A97F&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="Total downloads"></a>
   <a href="https://pepy.tech/project/flaredantic"><img src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fstatic.pepy.tech%2Fbadge%2Fflaredantic%2Fmonth&amp;query=%28%2F%2F%2A%5Blocal-name%28%29%3D%27text%27%5D%29%5Blast%28%29%5D&amp;suffix=%2Fmonth&amp;label=Downloads&amp;color=F38BA8&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="Downloads per month"></a>
-  <a href="#support-the-project"><img src="https://img.shields.io/badge/Support-Donate-CBA6F7?logo=githubsponsors&amp;style=for-the-badge&amp;logoColor=white&amp;labelColor=181825" alt="Support Flaredantic"></a>
 </p>
 
 [Quick start](#quick-start) ·
