@@ -1,4 +1,4 @@
-# Flaredantic Microsoft Dev Tunnels Examples 📚
+# Flaredantic Microsoft Dev Tunnels Examples
 
 This document provides various examples of how to use Flaredantic with Microsoft Dev Tunnels in different scenarios.
 

@@ -1,4 +1,4 @@
-# Flaredantic Pinggy Examples 📚
+# Flaredantic Pinggy Examples
 
 This document provides various examples of how to use Flaredantic with [Pinggy](https://pinggy.io) tunnels in different scenarios.
 

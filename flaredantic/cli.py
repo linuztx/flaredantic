@@ -396,7 +396,7 @@ def _create_parser() -> argparse.ArgumentParser:
         help="see flare providers (default: the first one there that supports the protocol)"
     )
     start.add_argument("--ttl", type=_duration, metavar="TIME", help="stop after this time, e.g. 90s, 15m, 2h or 1d")
-    start.add_argument("--name", help="name for the tunnel (default: PROVIDER-PORT)")
+    start.add_argument("--name", help="name for the tunnel (default: like cloudflare-8080)")
     start.add_argument("-o", "--option", action="append", default=[], metavar="KEY=VALUE", help="see below")
     start.add_argument(
         "-w", "--wait", action="store_true",

@@ -70,7 +70,7 @@ def start(
         provider: The provider to use (default: whichever a running tunnel uses, or else
             the first one in PROVIDERS that supports the protocol)
         protocol: http, https, tcp or tls (default: http, or else what the provider supports)
-        name: Name for the tunnel (default: <provider>-<port>)
+        name: Name for the tunnel (default: like cloudflare-8080 or pinggy-tcp-5432)
         ttl: Seconds after which a new tunnel stops by itself
         wait_for_user: Whether to wait if someone has to open a link first, e.g. to log
             in. Otherwise that raises ActionRequiredError. The links are in what

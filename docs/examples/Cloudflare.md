@@ -1,4 +1,4 @@
-# Flaredantic Cloudflare Examples 📚
+# Flaredantic Cloudflare Examples
 
 This document provides various examples of how to use Flaredantic with Cloudflare tunnels in different scenarios.
 

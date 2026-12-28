@@ -1,4 +1,4 @@
-# Flaredantic Serveo Examples 📚
+# Flaredantic Serveo Examples
 
 This document provides various examples of how to use Flaredantic with Serveo tunnels in different scenarios.
 

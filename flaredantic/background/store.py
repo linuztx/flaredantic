@@ -32,7 +32,7 @@ class BackgroundTunnel:
     A tunnel in the background, as of when it was looked up
 
     Attributes:
-        name: <provider>-<port>, unless it was given another one
+        name: Like cloudflare-8080 or pinggy-tcp-5432, unless it was given another one
         provider: The provider
         protocol: http, https, tcp or tls
         port: The local port

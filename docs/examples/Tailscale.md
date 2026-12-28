@@ -1,4 +1,4 @@
-# Flaredantic Tailscale Funnel Examples 📚
+# Flaredantic Tailscale Funnel Examples
 
 This document provides various examples of how to use Flaredantic with Tailscale Funnel in different scenarios.
 
@@ -50,7 +50,7 @@ with TailscaleTunnel(config) as tunnel:
 ```
 
 ### Custom Hostname
-The hostname becomes the first part of the URL:
+The hostname becomes the first part of the URL. This is for Linux, as an [installed Tailscale](#using-an-existing-tailscale-install) keeps its own name:
 ```python
 from flaredantic import TailscaleTunnel, TailscaleConfig
 

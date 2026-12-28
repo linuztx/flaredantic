@@ -125,6 +125,18 @@ def test_check(project, old, new, tag, problem):
     assert result.returncode == 1 and problem in result.stderr
 
 
+def test_links_on_pypi():
+    readme = release("readme", "v1.2.3").stdout
+    original = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"]({REPOSITORY}/blob/v1.2.3/docs/examples/Cloudflare.md)" in readme
+    assert f'href="{REPOSITORY}/blob/v1.2.3/LICENSE"' in readme
+    raw = "https://raw.githubusercontent.com/linuztx/flaredantic/v1.2.3/"
+    assert f'src="{raw}docs/res/tunnel.svg"' in readme
+    assert "](#quick-start)" in readme  # Works there as it is
+    # Nothing else has changed
+    assert readme.replace(f"{REPOSITORY}/blob/v1.2.3/", "").replace(raw, "") == original
+
+
 def test_notes_of_an_unknown_version():
     result = release("notes", "0.0.1")
     assert result.returncode == 1 and "nothing about 0.0.1" in result.stderr

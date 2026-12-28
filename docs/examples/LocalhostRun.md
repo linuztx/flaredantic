@@ -1,4 +1,4 @@
-# Flaredantic localhost.run Examples 📚
+# Flaredantic localhost.run Examples
 
 This document provides various examples of how to use Flaredantic with [localhost.run](https://localhost.run) tunnels in different scenarios.
 

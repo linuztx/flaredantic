@@ -1,4 +1,4 @@
-# Flaredantic bore Examples 📚
+# Flaredantic bore Examples
 
 This document provides various examples of how to use Flaredantic with [bore](https://github.com/ekzhang/bore), an open source tunnel for TCP.
 

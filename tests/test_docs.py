@@ -16,6 +16,7 @@ from flaredantic.providers import PROVIDERS, get_provider
 ROOT = Path(__file__).parents[1]
 README = ROOT / "README.md"
 SKILL = ROOT / "skills" / "flaredantic" / "SKILL.md"
+CHANGELOG = ROOT / "CHANGELOG.md"
 DOCS = [README, SKILL, *sorted((ROOT / "docs").rglob("*.md"))]
 
 all_docs = pytest.mark.parametrize("path", DOCS, ids=lambda path: path.name)
@@ -80,7 +81,7 @@ def test_python_code(path):
         compile(code, path.name, "exec")
 
 
-@all_docs
+@pytest.mark.parametrize("path", [*DOCS, CHANGELOG], ids=lambda path: path.name)
 def test_links(path):
     for target, anchor in re.findall(r"\]\((?!https?:)([^)#\s]*)(?:#([^)\s]+))?\)", path.read_text(encoding="utf-8")):
         linked = (path.parent / target) if target else path
@@ -104,20 +105,23 @@ def test_login():
 def test_providers_and_their_options():
     readme, skill = README.read_text(encoding="utf-8"), SKILL.read_text(encoding="utf-8")
     for tunnel in PROVIDERS.values():
-        assert f"| `{tunnel.name}` | {', '.join(tunnel.protocols)} |" in readme
-        # The skill also has to say whether its URL is persistent, and when it times out
-        row = rf"\| `{tunnel.name}` \| {', '.join(tunnel.protocols)} \| ((Yes|No|With)\b[^|]*) \| (None|\d+ minutes)\b"
-        assert re.search(row, skill), tunnel.name
+        # Both have to say whether its URL is persistent, and when it times out
+        row = rf"\| `{tunnel.name}` \| {', '.join(tunnel.protocols)} \|.* ((?:Yes|No|With)\b[^|]*) \| ((?:None|\d+ minutes)\b[^|]*) \|"
+        limits = re.search(row, skill)
+        assert limits, tunnel.name
+        assert re.search(row, readme).groups() == limits.groups()
         assert f"`{tunnel.__name__}`, `{tunnel.config_class.__name__}`" in readme
         for option in cli._own_options(tunnel):
             assert re.search(rf"^\| {option}\b", readme, re.MULTILINE), option
 
 
 def test_python_versions():
-    badge = re.search(r"/badge/python-(.+)-blue", README.read_text(encoding="utf-8"))
+    readme = README.read_text(encoding="utf-8")
+    badge = re.search(r"/badge/Python-(.+?)-\w+\?", readme)
     project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     versions = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', project)
     assert unquote(badge.group(1)).split(" | ") == versions
+    assert f'alt="Python {versions[0]} to {versions[-1]}"' in readme
     assert f'requires-python = ">={versions[0]}"' in project
     # All of them are tested
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
