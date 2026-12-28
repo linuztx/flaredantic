@@ -62,14 +62,19 @@ To look up the URL later, use `flare list`.
 ## A URL that stays the same
 
 Most providers give every tunnel a new URL. If it will be registered somewhere, e.g. for webhooks,
-these two always give the same one, also after a stop. They need an account, so ask the user which
-one to use:
+use a persistent one. These two give the same URL again after a stop, and have no timeout. They
+need an account, so ask the user which one to use:
 
-- GitHub account: `flare start 8080 --provider microsoft`
-- Tailscale account: `flare start 8080 --provider tailscale`
+- GitHub account: `flare start 8080 --provider microsoft`. Every port has its own URL, so stay with
+  the same port. Microsoft deletes a tunnel after 30 days without use, then the URL can change.
+  A second one at the same time needs its own ID, or it cuts off the first one:
+  `flare start 3000 --provider microsoft -o tunnel_id=NAME`
+- Tailscale account: `flare start 8080 --provider tailscale`. The URL belongs to this computer, so
+  only one tunnel can be open at a time.
 
 Leave out `--ttl` if the URL is meant to stay in use, and tell the user that it only works while
-this computer, the server and the tunnel are running.
+this computer, the server and the tunnel are running. After a restart of the computer, start the
+server and the tunnel again.
 
 The first time, and again when a login has expired, the user has to open links. There can be more
 than one: `tailscale` asks to log in, and then to enable Funnel. For each of them, the command
@@ -82,6 +87,11 @@ URL yet. Go on like this until there is one:
    prints the next link and exits with 4. "Still to do" means that the last one isn't done yet.
 
 Coming back too late is no problem, the command prints a new link then.
+
+A login expires after several days with `microsoft`, and after 180 days with `tailscale`, unless the
+user turns off key expiry for this machine at https://login.tailscale.com/admin/machines. That can
+be the reason if the URL stops working while `flare status 8080` still says `running`. Stop the
+tunnel and start it again then: there may be a new link to log in, and the URL stays the same.
 
 ## What the local port speaks
 
@@ -125,17 +135,22 @@ and maybe a `code`, and `hint` tells how to go on.
 
 ## Providers
 
-The default is right in most cases. Choose another one with `--provider`:
+The default is right in most cases. Choose another one with `--provider`.
 
-| Provider | Protocols | Good to know |
-|---|---|---|
-| `cloudflare` | http, https | Default for these. No time limit. Holds back event streams (SSE) |
-| `pinggy` | http, https, tcp, tls | Default for tcp and tls. Ends after 60 minutes. Browsers show a warning page first |
-| `localhost.run` | http | The URL changes from time to time, `flare list` has the current one |
-| `serveo` | http, tcp | Ends after 10 minutes. Browsers show a warning page first. tcp needs an account there |
-| `microsoft` | http, https | Needs a login with GitHub. Browsers show a warning page on the first visit |
-| `tailscale` | http, https | Needs a login, and Funnel enabled. The first time, the URL can take 10 minutes to work |
-| `bore` | tcp | For a bore server of the user: `flare start 5432 --provider bore -o server=HOST` |
+- **Persistent**: whether the URL is the same again after a stop, or a restart of this computer. If
+  not, the next tunnel has a new one, so give that to the user.
+- **Timeout**: when the provider closes the tunnel, even if `--ttl` is longer. Without one, it runs
+  until it is stopped.
+
+| Provider | Protocols | Persistent | Timeout | Good to know |
+|---|---|---|---|---|
+| `cloudflare` | http, https | No | None | Default for these. Holds back event streams (SSE) |
+| `pinggy` | http, https, tcp, tls | No | 60 minutes | Default for tcp and tls. Browsers show a warning page first |
+| `localhost.run` | http | No, the URL even changes while it runs | None | `flare list` has the current URL |
+| `serveo` | http, tcp | No | 10 minutes, 30 with tcp | Browsers show a warning page first. tcp needs an account there |
+| `microsoft` | http, https | Yes, unless unused for 30 days | None | Needs a login with GitHub. Browsers show a warning page on the first visit |
+| `tailscale` | http, https | Yes | None | Needs a login, and Funnel enabled. The first time, the URL can take 10 minutes to work |
+| `bore` | tcp | With `-o remote_port=PORT` | None | For a bore server of the user: `flare start 5432 --provider bore -o server=HOST` |
 
 Event streams get through `pinggy`, best for up to an hour, and `localhost.run`, for longer.
 

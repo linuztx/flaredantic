@@ -104,7 +104,9 @@ def test_providers_and_their_options():
     readme, skill = README.read_text(encoding="utf-8"), SKILL.read_text(encoding="utf-8")
     for tunnel in PROVIDERS.values():
         assert f"| `{tunnel.name}` | {', '.join(tunnel.protocols)} |" in readme
-        assert f"`{tunnel.name}`" in skill
+        # The skill also has to say whether its URL is persistent, and when it times out
+        row = rf"\| `{tunnel.name}` \| {', '.join(tunnel.protocols)} \| ((Yes|No|With)\b[^|]*) \| (None|\d+ minutes)\b"
+        assert re.search(row, skill), tunnel.name
         assert f"`{tunnel.__name__}`, `{tunnel.config_class.__name__}`" in readme
         for option in cli._own_options(tunnel):
             assert re.search(rf"^\| {option}\b", readme, re.MULTILINE), option
