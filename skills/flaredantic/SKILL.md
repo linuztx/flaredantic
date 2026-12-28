@@ -1,6 +1,6 @@
 ---
 name: flaredantic
-description: Gives a port of this machine a public URL with the flare command, and closes it again. Use when a local web app, API, webhook endpoint or TCP service has to be reachable from the internet, for example to share a preview, receive webhooks or OAuth callbacks, or try something on a phone, or when the user asks for a tunnel, a public link or an alternative to ngrok.
+description: Exposes localhost to the internet. Gives a local web app, API, webhook endpoint or TCP port a public URL through Cloudflare, Microsoft Dev Tunnels, Tailscale Funnel, Pinggy, localhost.run, Serveo or bore, and closes the tunnel again. Use when something that runs on this machine has to be reachable from outside, for example to share a preview, receive webhooks or OAuth callbacks, or try an app on a phone, or when the user asks for a tunnel, a public link or an alternative to ngrok.
 license: Apache-2.0
 compatibility: Needs Python 3.9 or newer and internet access. The providers pinggy, localhost.run and serveo also need the ssh command.
 ---
