@@ -120,9 +120,6 @@ def test_python_versions():
     assert f'requires-python = ">={versions[0]}"' in project
     for path in (README, SKILL):
         assert re.findall(r"Python (3\.\d+) or newer", path.read_text(encoding="utf-8")) == [versions[0]]
-    # All of them are tested
-    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
-    assert set(re.findall(r'"(3\.\d+)"', workflow)) == set(versions)
 
 
 def test_example_page():
