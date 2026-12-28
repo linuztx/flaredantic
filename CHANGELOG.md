@@ -22,7 +22,7 @@ Flaredantic is now made for AI agents as well as for people: one command opens a
 - **Errors that tell more in Python.** Each one is a `FlaredanticError` with a `code`, and a `hint` if something else may work. `tunnel.wait()` returns when a tunnel ends, and `tunnel.failure` says why it did.
 - `flare providers` shows what the providers can do, and which of them need a login.
 - The environment variable `FLAREDANTIC_HOME` sets another directory than `~/.flaredantic` for downloads and everything else that is kept there.
-- Python 3.14 is supported, and the package has type hints.
+- Python 3.14 and 3.15 are supported, and the package has type hints.
 
 ### Changed
 
