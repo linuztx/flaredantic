@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -110,6 +111,17 @@ def test_providers_and_their_options():
         assert f"`{tunnel.__name__}`, `{tunnel.config_class.__name__}`" in readme
         for option in cli._own_options(tunnel):
             assert re.search(rf"^\| {option}\b", readme, re.MULTILINE), option
+
+
+def test_python_versions():
+    badge = re.search(r"/badge/python-(.+)-blue", README.read_text(encoding="utf-8"))
+    project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    versions = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', project)
+    assert unquote(badge.group(1)).split(" | ") == versions
+    assert f'requires-python = ">={versions[0]}"' in project
+    # All of them are tested
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r'"(3\.\d+)"', workflow)) == set(versions)
 
 
 def test_example_page():

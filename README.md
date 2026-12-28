@@ -5,8 +5,9 @@
 # `Flaredantic`
 
 [![PyPI version](https://badge.fury.io/py/flaredantic.svg)](https://badge.fury.io/py/flaredantic)
-[![Python Versions](https://img.shields.io/pypi/pyversions/flaredantic.svg)](https://pypi.org/project/flaredantic/)
+[![Python Versions](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](https://pypi.org/project/flaredantic/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Total Downloads](https://pepy.tech/badge/flaredantic)](https://pepy.tech/project/flaredantic)
 [![Monthly Downloads](https://pepy.tech/badge/flaredantic/month)](https://pepy.tech/project/flaredantic)
 
 Flaredantic gives a port of your computer a public URL: from the command line, from Python, or from an AI agent. It takes care of the tunnel programs of Cloudflare, Pinggy, bore, localhost.run, Serveo, Microsoft Dev Tunnels and Tailscale Funnel, making it a user-friendly alternative to ngrok, localtunnel, and similar tools.
