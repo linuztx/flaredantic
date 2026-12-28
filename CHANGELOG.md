@@ -6,6 +6,8 @@ Changes are added under **Unreleased** when they are made. `python scripts/relea
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 Flaredantic is now made for AI agents as well as for people: one command opens a tunnel and returns its URL, another one closes it.
 
 ### Added
@@ -27,7 +29,7 @@ Flaredantic is now made for AI agents as well as for people: one command opens a
 ### Changed
 
 - **Python 3.9 or newer is required.** Version 0.1.5 was still listed for 3.6 and newer, but it already needed 3.9.
-- **A Cloudflare URL is only returned when it works.** That takes a few seconds longer, but the first visitors no longer get an error.
+- **New Cloudflare URLs work for the first visitors too**, because Flaredantic now waits until they do. That usually takes a few seconds. After half a minute, you get the URL with a warning that it may need some more time.
 - `flare --port 8080` works as before. It now also closes the tunnel when it is terminated, and exits with 1 if the tunnel ends by itself.
 - `BaseTunnel` and `BaseDownloader` do most of the work now. If you have based a provider of your own on them, it has to be adapted.
 
@@ -126,7 +128,8 @@ The first release.
 - `TunnelConfig` with the options `port`, `bin_dir`, `timeout` and `quiet`. A dictionary works as well.
 - The exceptions `CloudflaredError`, `DownloadError` and `TunnelError`.
 
-[Unreleased]: https://github.com/linuztx/flaredantic/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/linuztx/flaredantic/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/linuztx/flaredantic/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/linuztx/flaredantic/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/linuztx/flaredantic/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/linuztx/flaredantic/compare/v0.1.2...v0.1.3
