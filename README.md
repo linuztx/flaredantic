@@ -30,17 +30,6 @@ One command opens the tunnel and returns the link, another one closes it.
 
 </div>
 
-```text
-You      My client wants to try the shop. Give them a link that works until tonight.
-
-Agent    $ flare start 3000 --ttl 8h
-         https://example-link-for-your-app.trycloudflare.com
-         Running in the background, ends in 8h. To stop it: flare stop cloudflare-3000
-
-         Here is a link for your client: https://example-link-for-your-app.trycloudflare.com
-         It works for the next 8 hours, as long as this computer is on.
-```
-
 ---
 
 ## Why Flaredantic
