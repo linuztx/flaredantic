@@ -207,6 +207,7 @@ def test_serveo(programs, serveo, home, url):
                 f"\x1b[32mForwarding HTTP traffic from {url}\x1b[0m")
     with ServeoTunnel({"port": 8080}) as tunnel:
         assert tunnel.tunnel_url == url
+        assert "after 10 minutes" in tunnel.warnings[0]
     assert ssh_args(programs) == (["serveo.net"], "22", "80:localhost:8080")
     args = programs.calls("ssh")[0]["args"]
     assert f'UserKnownHostsFile="{(home / "ssh" / "known_hosts").as_posix()}"' in args
@@ -220,6 +221,7 @@ def test_serveo_tcp(programs, serveo, options):
     with ServeoTunnel({"port": 5432, **options}) as tunnel:
         assert tunnel.config.tcp and tunnel.protocol == "tcp"
         assert tunnel.tunnel_url == "serveousercontent.com:34567"
+        assert "after 30 minutes" in tunnel.warnings[0]
     assert ssh_args(programs) == (["serveo.net"], "443", "0:localhost:5432")
 
 

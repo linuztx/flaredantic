@@ -4,7 +4,7 @@ This document provides various examples of how to use Flaredantic with Serveo tu
 
 ## Limits
 
-Without an account, Serveo closes HTTP tunnels after 10 minutes, shows browsers a warning page first, and does not forward TCP. For the TCP examples below, register at [console.serveo.net](https://console.serveo.net) and add your SSH key there. If you don't want an account, [Pinggy](Pinggy.md) forwards TCP without one. See the [Serveo documentation](https://serveo.net/docs) for details.
+Without an account, Serveo closes HTTP tunnels after 10 minutes, shows browsers a warning page first, and does not forward TCP. For the TCP examples below, register at [console.serveo.net](https://console.serveo.net) and add your SSH key there. A TCP tunnel is then open for up to 30 minutes, or 10 without traffic. If you don't want an account, [Pinggy](Pinggy.md) forwards TCP without one. See the [Serveo documentation](https://serveo.net/docs) for details.
 
 ## Basic Examples
 

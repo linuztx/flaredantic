@@ -43,3 +43,10 @@ class ServeoTunnel(SSHTunnel):
             return f"serveousercontent.com:{match.group(1)}" if match else None
         match = HTTP_URL.search(line)
         return match.group(1) or match.group(2) if match else None
+
+    def _finish(self, url: str) -> None:
+        # Serveo doesn't mention its limits, and neither whether it knows the user's SSH key
+        if self.config.tcp:
+            self._warn("Serveo closes TCP tunnels after 30 minutes, or after 10 without traffic")
+        else:
+            self._warn("Without an account, Serveo closes HTTP tunnels after 10 minutes")
